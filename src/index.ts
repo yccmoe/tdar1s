@@ -9,6 +9,11 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // 텔레그램 웹훅(POST)이 아닌 일반 브라우저 접속이나 봇 스캔(GET 등) 차단
+    if (request.method !== "POST") {
+      return new Response("AR-1S is running.", { status: 200 });
+    }
+
     const bot = new Bot(env.BOT_TOKEN);
 
     bot.on("message:text", async (ctx) => {
