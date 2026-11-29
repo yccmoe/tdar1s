@@ -46,8 +46,11 @@ function getUmbrellaIcon(prob?: number): string {
   return "🌂";
 }
 
-// 1. 도시/지역 검색 -> 인라인 선택 버튼 생성
-export async function buildLocationKeyboard(rawQuery: string): Promise<InlineKeyboard> {
+// 1. 도시/지역 검색 -> 인라인 선택 버튼 생성 (mode: "save" -> loc:, "temp" -> tmp:)
+export async function buildLocationKeyboard(
+  rawQuery: string,
+  mode: "save" | "temp" = "save"
+): Promise<InlineKeyboard> {
   const cleanedQuery =
     rawQuery.length >= 3 ? rawQuery.replace(/[시구군]$/, "") : rawQuery;
 
@@ -72,11 +75,12 @@ export async function buildLocationKeyboard(rawQuery: string): Promise<InlineKey
     return (b.population ?? 0) - (a.population ?? 0);
   });
 
+  const prefix = mode === "temp" ? "tmp" : "loc";
   const keyboard = new InlineKeyboard();
   for (const item of sorted.slice(0, 5)) {
     const labelParts = [item.country, item.admin1, item.name].filter(Boolean);
     const label = Array.from(new Set(labelParts)).join(" ");
-    const callbackData = `loc:${item.latitude.toFixed(4)}:${item.longitude.toFixed(4)}`;
+    const callbackData = `${prefix}:${item.latitude.toFixed(4)}:${item.longitude.toFixed(4)}`;
     keyboard.text(label, callbackData).row();
   }
 
