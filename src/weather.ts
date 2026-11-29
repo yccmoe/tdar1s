@@ -13,6 +13,7 @@ interface GeoResult {
   longitude: number;
   country?: string;
   admin1?: string;
+  population?: number;
 }
 
 function describeWeatherCode(code: number): string {
@@ -28,11 +29,15 @@ function describeWeatherCode(code: number): string {
   return "🌡️ 기상 정보";
 }
 
-// 1. 도시/지역 검색 -> 인라인 선택 버튼 생성
-export async function buildLocationKeyboard(query: string): Promise<InlineKeyboard> {
+// 1. 도시/지역 검색 -> 접미사 정리 + 인구/대도시 우선 정렬 후 인라인 버튼 생성
+export async function buildLocationKeyboard(rawQuery: string): Promise<InlineKeyboard> {
+  // '용산구', '부천시'처럼 끝에 붙은 시/구/군 제거 (2글자 이상일 때만)
+  const cleanedQuery =
+    rawQuery.length >= 3 ? rawQuery.replace(/[시구군]$/, "") : rawQuery;
+
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-    query
-  )}&count=5&language=ko&format=json`;
+    cleanedQuery
+  )}&count=20&language=ko&format=json`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error("지오코딩 API 통신에 실패했습니다.");
@@ -40,12 +45,20 @@ export async function buildLocationKeyboard(query: string): Promise<InlineKeyboa
   const data = (await res.json()) as { results?: GeoResult[] };
   if (!data.results || data.results.length === 0) {
     throw new Error(
-      `'${query}'에 대한 검색 결과가 없습니다.\n(시·구·동 단위의 짧은 지명으로 검색해 보세요. 예: <code>/지역 용산</code>)`
+      `'${rawQuery}'에 대한 검색 결과가 없습니다.\n(동·구 이름이나 도시명으로 검색해 보세요. 예: <code>/지역 용산</code>)`
     );
   }
 
+  // 서울특별시/광역시 및 인구수(population) 높은 순으로 정렬
+  const sorted = [...data.results].sort((a, b) => {
+    const aMajor = a.admin1?.includes("특별시") || a.admin1?.includes("광역시") ? 1 : 0;
+    const bMajor = b.admin1?.includes("특별시") || b.admin1?.includes("광역시") ? 1 : 0;
+    if (aMajor !== bMajor) return bMajor - aMajor;
+    return (b.population ?? 0) - (a.population ?? 0);
+  });
+
   const keyboard = new InlineKeyboard();
-  for (const item of data.results) {
+  for (const item of sorted.slice(0, 5)) {
     const labelParts = [item.country, item.admin1, item.name].filter(Boolean);
     const label = Array.from(new Set(labelParts)).join(" ");
     const callbackData = `loc:${item.latitude.toFixed(4)}:${item.longitude.toFixed(4)}`;
