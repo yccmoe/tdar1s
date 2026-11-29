@@ -1,8 +1,10 @@
 import { Bot, webhookCallback } from "grammy";
 import { evaluateExpression } from "./celc";
+import { translateText } from "./trans";
 
 export interface Env {
   BOT_TOKEN: string;
+  DEEPL_API_KEY: string;
 }
 
 export default {
@@ -17,6 +19,7 @@ export default {
         return;
       }
 
+      // 1. 계산기 모듈 (=)
       if (userMessage.startsWith("=")) {
         const expression = userMessage.slice(1);
         try {
@@ -25,6 +28,20 @@ export default {
         } catch {
           await ctx.reply("잘못된 수식입니다.");
         }
+        return;
+      }
+
+      // 2. 번역기 모듈 (>)
+      if (userMessage.startsWith(">")) {
+        const rawInput = userMessage.slice(1);
+        try {
+          const translated = await translateText(rawInput, env.DEEPL_API_KEY);
+          await ctx.reply(`<code>${translated}</code>`, { parse_mode: "HTML" });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "번역 중 오류가 발생했습니다.";
+          await ctx.reply(msg, { parse_mode: "HTML" });
+        }
+        return;
       }
     });
 
