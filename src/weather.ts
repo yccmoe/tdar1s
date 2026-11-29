@@ -16,7 +16,6 @@ interface GeoResult {
   population?: number;
 }
 
-// 상태 텍스트용 (필요 시 확장용)
 function describeWeatherEmoji(code: number): string {
   if (code === 0) return "☀️";
   if (code <= 3) return "⛅";
@@ -30,13 +29,21 @@ function describeWeatherEmoji(code: number): string {
   return "🌡️";
 }
 
-// 0.5도 이상부터 시작해 1도마다 +1개씩 증가 (0.5 -> 1개, 1.0 -> 2개, 2.0 -> 3개...)
+// 로그 곡선 불꽃/눈사람 게이지 (0.5도 이상부터 로그 스케일 압축)
 function buildTempGauge(diff: number): string {
   const absDiff = Math.abs(diff);
   if (absDiff < 0.5) return "➖";
 
-  const steps = Math.floor(absDiff) + 1;
+  const steps = Math.floor(Math.log2(absDiff + 0.5)) + 1;
   return diff > 0 ? "🔥".repeat(steps) : "⛄".repeat(steps);
+}
+
+// 강수확률(%)에 따른 3단계 우산 아이콘 (25% 미만은 빈칸)
+function getUmbrellaIcon(prob?: number): string {
+  if (prob === undefined || prob === null || prob < 25) return "";
+  if (prob >= 75) return "☔";
+  if (prob >= 50) return "☂️";
+  return "🌂";
 }
 
 // 1. 도시/지역 검색 -> 인라인 선택 버튼 생성
@@ -119,20 +126,20 @@ export async function getUserLocation(
   };
 }
 
-// 4. Open-Meteo (past_days=1, forecast_days=2) 조회 및 시간대별 롤링 브리핑 생성
+// 4. Open-Meteo 조회 및 우산 + 로그 게이지 브리핑 생성
 export async function fetchWeatherReport(
   cityName: string,
   lat: number,
   lon: number
 ): Promise<string> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m&past_days=1&forecast_days=2&timezone=auto`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,precipitation_probability&past_days=1&forecast_days=2&timezone=auto`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error("날씨 데이터를 가져오지 못했습니다.");
 
   const data = (await res.json()) as {
     current: {
-      time: string; // 예: "2026-11-30T00:05"
+      time: string;
       temperature_2m: number;
       relative_humidity_2m: number;
       weather_code: number;
@@ -140,19 +147,18 @@ export async function fetchWeatherReport(
     hourly: {
       time: string[]; // 0~23: 어제, 24~47: 오늘, 48~71: 내일
       temperature_2m: number[];
+      precipitation_probability: number[];
     };
   };
 
-  // 표시용 짧은 동네 이름 추출 (마지막 행정구역명만 깔끔하게 표시, 예: "한강로2가")
   const shortCityName = cityName.split(" ").pop() ?? cityName;
 
   const nowTemp = data.current.temperature_2m;
   const humidity = data.current.relative_humidity_2m;
   const weatherEmoji = describeWeatherEmoji(data.current.weather_code);
-  const updateTime = data.current.time.slice(11, 16); // "HH:MM"
-  const currentHour = Number(data.current.time.slice(11, 13)); // 0 ~ 23
+  const updateTime = data.current.time.slice(11, 16);
+  const currentHour = Number(data.current.time.slice(11, 13));
 
-  // 현재 정각 기준 어제 동시간대 비교
   const currentHourPrefix = data.current.time.slice(0, 13);
   const currentIdx = data.hourly.time.findIndex((t) => t.startsWith(currentHourPrefix));
 
@@ -170,7 +176,6 @@ export async function fetchWeatherReport(
     }
   }
 
-  // 시간대별 롤링 비교 (목표 시각 + 2시간이 지났으면 '내일 vs 오늘', 아니면 '오늘 vs 어제')
   const slots = [
     { icon: "🌄", period: "아침", hour: 8 },
     { icon: "🏙️", period: "낮", hour: 13 },
@@ -182,25 +187,27 @@ export async function fetchWeatherReport(
     const isPassed = currentHour >= hour + 2;
 
     if (isPassed) {
-      // 내일 예보(48 + hour) vs 오늘 기록(24 + hour)
-      const tomorrowTemp = data.hourly.temperature_2m[48 + hour];
+      const targetIdx = 48 + hour;
+      const tomorrowTemp = data.hourly.temperature_2m[targetIdx];
       const todayTemp = data.hourly.temperature_2m[24 + hour];
       if (tomorrowTemp === undefined || todayTemp === undefined) {
         return `${icon}내일${period} 정보 없음`;
       }
       const diff = Number((tomorrowTemp - todayTemp).toFixed(1));
       const gauge = buildTempGauge(diff);
-      return `${icon}내일${period} ${tomorrowTemp}°C ${gauge}`;
+      const umbrella = getUmbrellaIcon(data.hourly.precipitation_probability?.[targetIdx]);
+      return `${icon}내일${period} ${umbrella}${tomorrowTemp}°C ${gauge}`;
     } else {
-      // 오늘 예보(24 + hour) vs 어제 기록(hour)
-      const todayTemp = data.hourly.temperature_2m[24 + hour];
+      const targetIdx = 24 + hour;
+      const todayTemp = data.hourly.temperature_2m[targetIdx];
       const yesterdayTemp = data.hourly.temperature_2m[hour];
       if (todayTemp === undefined || yesterdayTemp === undefined) {
         return `${icon}오늘${period} 정보 없음`;
       }
       const diff = Number((todayTemp - yesterdayTemp).toFixed(1));
       const gauge = buildTempGauge(diff);
-      return `${icon}오늘${period} ${todayTemp}°C ${gauge}`;
+      const umbrella = getUmbrellaIcon(data.hourly.precipitation_probability?.[targetIdx]);
+      return `${icon}오늘${period} ${umbrella}${todayTemp}°C ${gauge}`;
     }
   });
 
