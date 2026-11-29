@@ -16,21 +16,22 @@ interface GeoResult {
   population?: number;
 }
 
-function describeWeatherCode(code: number): string {
-  if (code === 0) return "☀️ 맑음";
-  if (code <= 3) return "⛅ 흐림";
-  if (code <= 48) return "🌫️ 안개";
-  if (code <= 57) return "🌦️ 이슬비";
-  if (code <= 67) return "🌧️ 비";
-  if (code <= 77) return "❄️ 눈";
-  if (code <= 82) return "☔ 소나기";
-  if (code <= 86) return "🌨️ 눈보라";
-  if (code >= 95) return "⛈️ 뇌우";
-  return "🌡️ 기상 정보";
+// 상태 텍스트용 (필요 시 확장용)
+function describeWeatherEmoji(code: number): string {
+  if (code === 0) return "☀️";
+  if (code <= 3) return "⛅";
+  if (code <= 48) return "🌫️";
+  if (code <= 57) return "🌦️";
+  if (code <= 67) return "🌧️";
+  if (code <= 77) return "❄️";
+  if (code <= 82) return "☔";
+  if (code <= 86) return "🌨️";
+  if (code >= 95) return "⛈️";
+  return "🌡️";
 }
 
 // 0.5도 이상부터 시작해 1도마다 +1개씩 증가 (0.5 -> 1개, 1.0 -> 2개, 2.0 -> 3개...)
-function buildTempArrows(diff: number): string {
+function buildTempGauge(diff: number): string {
   const absDiff = Math.abs(diff);
   if (absDiff < 0.5) return "➖";
 
@@ -118,81 +119,94 @@ export async function getUserLocation(
   };
 }
 
-// 4. Open-Meteo (past_days=1) 조회 및 화살표 게이지 브리핑 생성
+// 4. Open-Meteo (past_days=1, forecast_days=2) 조회 및 시간대별 롤링 브리핑 생성
 export async function fetchWeatherReport(
   cityName: string,
   lat: number,
   lon: number
 ): Promise<string> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code&hourly=temperature_2m&past_days=1&forecast_days=1&timezone=auto`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m&past_days=1&forecast_days=2&timezone=auto`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error("날씨 데이터를 가져오지 못했습니다.");
 
   const data = (await res.json()) as {
     current: {
-      time: string; // 예: "2026-11-29T23:30"
+      time: string; // 예: "2026-11-30T00:05"
       temperature_2m: number;
-      apparent_temperature: number;
       relative_humidity_2m: number;
       weather_code: number;
     };
     hourly: {
-      time: string[]; // 0~23: 어제 00~23시, 24~47: 오늘 00~23시
+      time: string[]; // 0~23: 어제, 24~47: 오늘, 48~71: 내일
       temperature_2m: number[];
     };
   };
 
+  // 표시용 짧은 동네 이름 추출 (마지막 행정구역명만 깔끔하게 표시, 예: "한강로2가")
+  const shortCityName = cityName.split(" ").pop() ?? cityName;
+
   const nowTemp = data.current.temperature_2m;
-  const feelsLike = data.current.apparent_temperature;
   const humidity = data.current.relative_humidity_2m;
-  const status = describeWeatherCode(data.current.weather_code);
+  const weatherEmoji = describeWeatherEmoji(data.current.weather_code);
   const updateTime = data.current.time.slice(11, 16); // "HH:MM"
+  const currentHour = Number(data.current.time.slice(11, 13)); // 0 ~ 23
 
   // 현재 정각 기준 어제 동시간대 비교
   const currentHourPrefix = data.current.time.slice(0, 13);
   const currentIdx = data.hourly.time.findIndex((t) => t.startsWith(currentHourPrefix));
 
-  let nowCompareLine = "⏱️ 어제 데이터 비교 불가";
+  let nowCompareLine = "어제 데이터 비교 불가";
   if (currentIdx >= 24) {
     const yesterdayTemp = data.hourly.temperature_2m[currentIdx - 24];
     const diff = Number((nowTemp - yesterdayTemp).toFixed(1));
-    const arrows = buildTempArrows(diff);
+    const gauge = buildTempGauge(diff);
     if (diff > 0) {
-      nowCompareLine = `⏱️ 지금은 어제보다 <b>+${diff}°C</b> 높음 ${arrows}`;
+      nowCompareLine = `어제보다 +${diff}°C 높음 ${gauge}`;
     } else if (diff < 0) {
-      nowCompareLine = `⏱️ 지금은 어제보다 <b>${diff}°C</b> 낮음 ${arrows}`;
+      nowCompareLine = `어제보다 ${diff}°C 낮음 ${gauge}`;
     } else {
-      nowCompareLine = `⏱️ 지금은 어제와 동일 ➖`;
+      nowCompareLine = `어제와 동일 ➖`;
     }
   }
 
-  // 주요 시간대 (08시, 13시, 18시, 21시) 오늘 기온 + 어제 대비 화살표
-  const targetSlots = [
-    { label: "아침 8시", hour: 8 },
-    { label: "낮 1시", hour: 13 },
-    { label: "저녁 6시", hour: 18 },
-    { label: "밤 9시", hour: 21 },
+  // 시간대별 롤링 비교 (목표 시각 + 2시간이 지났으면 '내일 vs 오늘', 아니면 '오늘 vs 어제')
+  const slots = [
+    { icon: "🌄", period: "아침", hour: 8 },
+    { icon: "🏙️", period: "낮", hour: 13 },
+    { icon: "🌇", period: "저녁", hour: 18 },
+    { icon: "🌉", period: "밤", hour: 21 },
   ];
 
-  const slotLines = targetSlots.map(({ label, hour }) => {
-    const yesterdayVal = data.hourly.temperature_2m[hour];
-    const todayVal = data.hourly.temperature_2m[24 + hour];
+  const slotLines = slots.map(({ icon, period, hour }) => {
+    const isPassed = currentHour >= hour + 2;
 
-    if (yesterdayVal === undefined || todayVal === undefined) {
-      return `• ${label}: 정보 없음`;
+    if (isPassed) {
+      // 내일 예보(48 + hour) vs 오늘 기록(24 + hour)
+      const tomorrowTemp = data.hourly.temperature_2m[48 + hour];
+      const todayTemp = data.hourly.temperature_2m[24 + hour];
+      if (tomorrowTemp === undefined || todayTemp === undefined) {
+        return `${icon}내일${period} 정보 없음`;
+      }
+      const diff = Number((tomorrowTemp - todayTemp).toFixed(1));
+      const gauge = buildTempGauge(diff);
+      return `${icon}내일${period} ${tomorrowTemp}°C ${gauge}`;
+    } else {
+      // 오늘 예보(24 + hour) vs 어제 기록(hour)
+      const todayTemp = data.hourly.temperature_2m[24 + hour];
+      const yesterdayTemp = data.hourly.temperature_2m[hour];
+      if (todayTemp === undefined || yesterdayTemp === undefined) {
+        return `${icon}오늘${period} 정보 없음`;
+      }
+      const diff = Number((todayTemp - yesterdayTemp).toFixed(1));
+      const gauge = buildTempGauge(diff);
+      return `${icon}오늘${period} ${todayTemp}°C ${gauge}`;
     }
-
-    const slotDiff = Number((todayVal - yesterdayVal).toFixed(1));
-    const slotArrows = buildTempArrows(slotDiff);
-    return `• ${label}: <b>${todayVal}°C</b> ${slotArrows}`;
   });
 
   return [
-    `📍 ${cityName}, <code>${updateTime}</code>`,
-    `<b>${status}</b>`,
-    ``,
-    `🌡️ 현재 <b>${nowTemp}°C</b> (체감 ${feelsLike}°C / 습도 ${humidity}%)`,
+    `🌏 ${shortCityName}, @${updateTime}`,
+    `<b>${nowTemp}°C ${weatherEmoji} ${humidity}%</b>`,
     nowCompareLine,
     ``,
     ...slotLines,
