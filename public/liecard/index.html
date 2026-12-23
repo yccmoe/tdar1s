@@ -78,6 +78,134 @@
               <div id="pile-claim" class="pile-claim">게임 준비 중</div>
             </div>
           </div>
+
+          <!-- Realistic Tabletop Revolver (Interactive Doubt Trigger on Felt) -->
+          <div class="revolver-table-slot">
+            <button
+              id="btn-doubt"
+              type="button"
+              class="table-revolver-btn"
+              disabled
+              aria-label="테이블 위 리볼버를 잡아 거짓말 선언"
+            >
+              <svg
+                class="table-revolver-svg"
+                viewBox="0 0 260 112"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="steelBarrel" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#9aa3ad" />
+                    <stop offset="28%" stop-color="#5a626b" />
+                    <stop offset="68%" stop-color="#2b3036" />
+                    <stop offset="100%" stop-color="#171a1e" />
+                  </linearGradient>
+                  <linearGradient id="steelFrame" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#767f89" />
+                    <stop offset="45%" stop-color="#3c4249" />
+                    <stop offset="100%" stop-color="#1a1e23" />
+                  </linearGradient>
+                  <linearGradient id="cylinderSteel" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#adb6bf" />
+                    <stop offset="32%" stop-color="#5c646d" />
+                    <stop offset="68%" stop-color="#292e34" />
+                    <stop offset="100%" stop-color="#14171a" />
+                  </linearGradient>
+                  <linearGradient id="walnutGrip" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#7c4729" />
+                    <stop offset="50%" stop-color="#4e2915" />
+                    <stop offset="100%" stop-color="#2c1509" />
+                  </linearGradient>
+                  <linearGradient id="brassAccent" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f2d68a" />
+                    <stop offset="100%" stop-color="#9e7834" />
+                  </linearGradient>
+                  <filter id="gunShadow" x="-10%" y="-10%" width="125%" height="140%">
+                    <feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#000000" flood-opacity="0.62" />
+                  </filter>
+                </defs>
+
+                <g filter="url(#gunShadow)">
+                  <!-- Front Sight -->
+                  <path d="M236 16 L245 25 L233 25 Z" fill="#4f5760" stroke="#181c20" stroke-width="1" />
+                  <!-- Barrel & Underlug -->
+                  <rect x="136" y="24" width="110" height="17" rx="2.5" fill="url(#steelBarrel)" stroke="#14171b" stroke-width="1.2" />
+                  <!-- Vented Rib Slots -->
+                  <rect x="148" y="21" width="90" height="4" rx="1" fill="#464d55" />
+                  <rect x="155" y="22" width="11" height="2" fill="#171a1e" />
+                  <rect x="174" y="22" width="11" height="2" fill="#171a1e" />
+                  <rect x="193" y="22" width="11" height="2" fill="#171a1e" />
+                  <rect x="212" y="22" width="11" height="2" fill="#171a1e" />
+                  <!-- Ejector Rod Housing -->
+                  <path d="M138 41 L212 41 C215 41 217 44 214 47 L138 48 Z" fill="#2c3137" stroke="#14171b" stroke-width="1.1" />
+                  <!-- Muzzle Crown Highlight -->
+                  <rect x="244" y="25" width="3" height="15" rx="1" fill="#8b949e" opacity="0.7" />
+
+                  <!-- Hammer (cocks back slightly when armed via CSS class) -->
+                  <g class="revolver-hammer">
+                    <path
+                      d="M74 30 C69 20 62 17 55 19 C52 20 53 24 58 26 C62 27 65 31 66 36 Z"
+                      fill="url(#steelFrame)"
+                      stroke="#15181c"
+                      stroke-width="1.2"
+                    />
+                  </g>
+
+                  <!-- Top Strap & Receiver Frame -->
+                  <path
+                    d="M66 33 L82 26 L138 26 L138 59 L86 59 L74 68 L58 63 L64 42 Z"
+                    fill="url(#steelFrame)"
+                    stroke="#14171b"
+                    stroke-width="1.3"
+                  />
+
+                  <!-- 6-Shot Fluted Cylinder -->
+                  <rect x="86" y="29" width="48" height="28" rx="4" fill="url(#cylinderSteel)" stroke="#14171b" stroke-width="1.3" />
+                  <!-- Cylinder Flutes -->
+                  <rect x="92" y="33" width="36" height="5" rx="2.5" fill="#1c2025" opacity="0.75" />
+                  <rect x="92" y="42" width="36" height="6" rx="3" fill="#1c2025" opacity="0.82" />
+                  <rect x="92" y="51" width="36" height="3.5" rx="1.8" fill="#121519" opacity="0.7" />
+                  <!-- Cylinder Catch & Brass Pin -->
+                  <circle cx="80" cy="43" r="3" fill="url(#brassAccent)" stroke="#231a0d" stroke-width="0.9" />
+
+                  <!-- Trigger Guard -->
+                  <path
+                    d="M84 59 C84 74 96 81 111 79 C121 78 126 70 125 59 L118 59 C119 67 115 73 108 73 C99 74 91 69 91 59 Z"
+                    fill="#343a41"
+                    stroke="#14171b"
+                    stroke-width="1.2"
+                  />
+                  <!-- Trigger -->
+                  <path
+                    d="M107 59 C106 66 108 70 112 72 C107 73 102 68 102 59 Z"
+                    fill="#b8c0c8"
+                    stroke="#1a1e23"
+                    stroke-width="1"
+                  />
+
+                  <!-- Checkered Walnut Grip -->
+                  <path
+                    d="M66 53 C56 56 46 65 37 83 C32 93 34 101 44 104 C54 107 62 103 67 93 L78 66 Z"
+                    fill="url(#walnutGrip)"
+                    stroke="#1c0d05"
+                    stroke-width="1.4"
+                  />
+                  <!-- Grip Wood Grain & Checkering Accent -->
+                  <path
+                    d="M58 64 L44 92 M64 68 L52 96 M49 71 L62 77 M44 81 L58 88"
+                    stroke="#281207"
+                    stroke-width="1.1"
+                    opacity="0.55"
+                  />
+                  <!-- Brass Grip Medallion -->
+                  <circle cx="57" cy="79" r="3.6" fill="url(#brassAccent)" stroke="#291b08" stroke-width="0.9" />
+                </g>
+              </svg>
+              <span id="revolver-cta-label" class="revolver-cta-label">리볼버 대기</span>
+            </button>
+          </div>
         </section>
       </main>
 
@@ -86,6 +214,15 @@
         <div class="self-meta-bar">
           <div class="self-identity">
             <span id="self-name" class="self-name">용사</span>
+            <button
+              id="btn-edit-name"
+              type="button"
+              class="name-edit-chip"
+              title="닉네임 변경"
+              aria-label="닉네임 변경"
+            >
+              ✎
+            </button>
             <span id="self-status" class="seat-status alive">대기</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
@@ -102,12 +239,10 @@
 
         <div id="my-hand" class="hand-tray"></div>
 
-        <div class="action-bar">
+        <!-- Single Card Submit Button at Bottom -->
+        <div class="action-bar single-action">
           <button id="btn-submit" type="button" class="btn btn-primary" disabled>
             카드 제출 (1~3장)
-          </button>
-          <button id="btn-doubt" type="button" class="btn btn-doubt" disabled>
-            거짓말!
           </button>
         </div>
       </section>
@@ -121,7 +256,7 @@
           </div>
 
           <div class="form-field">
-            <label for="input-name">닉네임</label>
+            <label for="input-name">닉네임 (자동 저장됨)</label>
             <input
               id="input-name"
               type="text"
@@ -159,6 +294,16 @@
           <div class="panel-header">
             <div class="panel-subtitle">ROOM · <span id="lobby-room-code">------</span></div>
             <h2 class="panel-title">테이블 대기실</h2>
+          </div>
+
+          <div class="lobby-profile-bar">
+            <div class="lobby-profile-info">
+              <span class="lobby-profile-label">내 닉네임</span>
+              <strong id="lobby-my-name" class="lobby-profile-name">용사</strong>
+            </div>
+            <button id="btn-lobby-edit-name" type="button" class="btn-inline-edit">
+              ✎ 변경
+            </button>
           </div>
 
           <div id="roster-list" class="roster-list"></div>
@@ -236,7 +381,35 @@
         </div>
       </div>
 
-      <!-- 5. Rules Modal -->
+      <!-- 5. Nickname Edit Modal -->
+      <div id="nickname-modal" class="overlay hidden">
+        <div class="panel" style="max-width: 360px">
+          <div class="panel-header">
+            <div class="panel-subtitle">PLAYER PROFILE</div>
+            <h2 class="panel-title">닉네임 변경</h2>
+          </div>
+          <div class="form-field">
+            <label for="input-edit-name">새 닉네임 (최대 18자 · 다음 접속에도 자동 유지)</label>
+            <input
+              id="input-edit-name"
+              type="text"
+              class="text-input"
+              maxlength="18"
+              placeholder="사용할 닉네임 입력"
+            />
+          </div>
+          <div class="gate-actions">
+            <button id="btn-cancel-name" type="button" class="btn btn-secondary">
+              취소
+            </button>
+            <button id="btn-save-name" type="button" class="btn btn-primary">
+              저장
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Rules Modal -->
       <div id="rules-modal" class="overlay hidden">
         <div class="panel">
           <div class="panel-header">
@@ -251,7 +424,7 @@
               <strong>바닥 목표 숫자</strong>: 매 라운드 {K, Q, J, A, 2} 중 1종이 중앙 표지판에 공개되며, 22장 덱에서 차감되지 않습니다.
             </li>
             <li>
-              <strong>턴 행동</strong>: 빈 테이블에선 1~3장 제출만 가능. 이전 제출이 있으면 <strong>1~3장 추가 제출</strong> 또는 <strong>거짓말! 선언</strong> 중 선택합니다.
+              <strong>턴 행동</strong>: 빈 테이블에선 1~3장 제출만 가능. 이전 제출이 있으면 <strong>1~3장 추가 제출</strong> 또는 <strong>테이블 위 리볼버를 클릭해 거짓말 선언</strong> 중 선택합니다.
             </li>
             <li>
               <strong>조커 규칙</strong>:

@@ -28,6 +28,8 @@ export interface PlayerState {
   alive: boolean;
   roundStatus: RoundStatus;
   hand: Card[];
+  /** Number of cards currently selected/readied by this player during their turn (0..3, count only — never card IDs) */
+  selectedCount: number;
   revolver: RevolverState;
   connected: boolean;
   disconnectedAt: number | null;
@@ -100,6 +102,7 @@ export interface PublicPlayerView {
   alive: boolean;
   roundStatus: RoundStatus;
   handCount: number;
+  selectedCount: number;
   chambersFired: number;
   remainingChambers: number;
   connected: boolean;
@@ -138,8 +141,10 @@ export type ClientMessage =
   | { type: "add_bot" }
   | { type: "remove_bot"; botId: string }
   | { type: "start_game" }
+  | { type: "select_preview"; count: number }
   | { type: "play_cards"; cardIds: string[] }
   | { type: "doubt" }
+  | { type: "rename"; name: string }
   | { type: "rematch" }
   | { type: "ping" };
 

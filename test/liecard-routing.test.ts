@@ -38,4 +38,22 @@ describe("play.yccmoe.com/liecard/<room> routing", () => {
     expect(legacy.status).toBe(302);
     expect(legacy.headers.get("location")).toBe("https://play.yccmoe.com/liecard/A7K9P2");
   });
+
+  it("saves and reloads player nicknames via /api/liar/profile in D1", async () => {
+    const postRes = await SELF.fetch("https://play.yccmoe.com/api/liar/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pid: "tester01", nickname: "전설의용사" }),
+    });
+    expect(postRes.status).toBe(200);
+    const saved = (await postRes.json()) as { playerId: string; nickname: string };
+    expect(saved.playerId).toBe("g_tester01");
+    expect(saved.nickname).toBe("전설의용사");
+
+    const getRes = await SELF.fetch("https://play.yccmoe.com/api/liar/profile?pid=tester01");
+    expect(getRes.status).toBe(200);
+    const loaded = (await getRes.json()) as { savedNickname: string; effectiveNickname: string };
+    expect(loaded.savedNickname).toBe("전설의용사");
+    expect(loaded.effectiveNickname).toBe("전설의용사");
+  });
 });

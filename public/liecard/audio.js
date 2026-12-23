@@ -127,6 +127,50 @@ class SoundEngine {
     this.haptic("light");
   }
 
+  /** Soft card-pick rustle when a player readies/selects a card */
+  playCardPick() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(2700, now);
+    filter.Q.setValueAtTime(3.2, now);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.08, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+    src.connect(filter).connect(gain).connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.05);
+  }
+
+  /** Metallic hammer cock when clicking the tabletop revolver to declare Doubt */
+  playHammerCock() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    [0, 0.045].forEach((offset, i) => {
+      const t = now + offset;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(i === 0 ? 3600 : 5200, t);
+      bp.Q.setValueAtTime(10, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(i === 0 ? 0.24 : 0.36, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+      src.connect(bp).connect(g).connect(this.ctx.destination);
+      src.start(t);
+      src.stop(t + 0.04);
+    });
+    this.haptic("medium");
+  }
+
   /** Single card flip during Doubt spotlight */
   playCardFlip() {
     if (!this._ready()) return;

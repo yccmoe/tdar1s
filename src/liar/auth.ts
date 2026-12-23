@@ -136,7 +136,7 @@ export async function createSignedJoinToken(
 
 export async function verifySignedJoinToken(
   token: string,
-  expectedRoom: string,
+  expectedRoom: string | null,
   botToken: string
 ): Promise<AuthenticatedPlayer | null> {
   if (!token || !botToken) return null;
@@ -153,7 +153,8 @@ export async function verifySignedJoinToken(
       room: string;
       exp: number;
     };
-    if (!parsed.uid || !parsed.name || parsed.room !== expectedRoom) return null;
+    if (!parsed.uid || !parsed.name) return null;
+    if (expectedRoom && parsed.room !== expectedRoom) return null;
     if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
     return {
       id: parsed.uid,
@@ -168,7 +169,7 @@ export async function verifySignedJoinToken(
 /** Resolve player identity from Telegram Mini App initData, signed token, or browser guest */
 export async function resolvePlayerIdentity(
   url: URL,
-  roomId: string,
+  roomId: string | null,
   botToken?: string
 ): Promise<AuthenticatedPlayer> {
   const initData = url.searchParams.get("initData");

@@ -12,8 +12,10 @@ import {
   markPlayerDisconnected,
   playCards,
   removeBotPlayer,
+  renamePlayer,
   resetToLobby,
   serializeRoomForPlayer,
+  setSelectionPreview,
   startGame,
   updateRoomSettings,
 } from "./engine";
@@ -192,6 +194,15 @@ export class LiarGameRoom extends DurableObject {
     const now = Date.now();
     const state = await this.loadState(att.roomId);
 
+    if (msg.type === "select_preview") {
+      const res = setSelectionPreview(state, att.playerId, msg.count);
+      if (res.changed) {
+        this.stateCache = state;
+        this.broadcastState(state, now);
+      }
+      return;
+    }
+
     let result: { ok: boolean; error?: string } = { ok: false, error: "알 수 없는 명령입니다." };
 
     switch (msg.type) {
@@ -218,6 +229,14 @@ export class LiarGameRoom extends DurableObject {
       case "doubt":
         result = declareDoubt(state, att.playerId, now);
         break;
+      case "rename": {
+        const renameRes = renamePlayer(state, att.playerId, msg.name ?? "", now);
+        result = renameRes;
+        if (renameRes.ok && renameRes.name) {
+          ws.serializeAttachment({ ...att, name: renameRes.name });
+        }
+        break;
+      }
       case "rematch":
         result = resetToLobby(state, att.playerId, now);
         break;

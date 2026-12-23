@@ -23,6 +23,7 @@ const pileStackEl = document.getElementById("pile-stack");
 const pileClaimEl = document.getElementById("pile-claim");
 
 const selfNameEl = document.getElementById("self-name");
+const btnEditNameEl = document.getElementById("btn-edit-name");
 const selfStatusEl = document.getElementById("self-status");
 const selfRevolverEl = document.getElementById("self-revolver");
 const timerPillEl = document.getElementById("timer-pill");
@@ -31,6 +32,7 @@ const timerFillEl = document.getElementById("timer-fill");
 const myHandEl = document.getElementById("my-hand");
 const btnSubmitEl = document.getElementById("btn-submit");
 const btnDoubtEl = document.getElementById("btn-doubt");
+const revolverCtaLabelEl = document.getElementById("revolver-cta-label");
 
 const gateOverlayEl = document.getElementById("gate-overlay");
 const inputNameEl = document.getElementById("input-name");
@@ -40,6 +42,8 @@ const btnJoinRoomEl = document.getElementById("btn-join-room");
 
 const lobbyOverlayEl = document.getElementById("lobby-overlay");
 const lobbyRoomCodeEl = document.getElementById("lobby-room-code");
+const lobbyMyNameEl = document.getElementById("lobby-my-name");
+const btnLobbyEditNameEl = document.getElementById("btn-lobby-edit-name");
 const rosterListEl = document.getElementById("roster-list");
 const jokerDescEl = document.getElementById("joker-desc");
 const btnJokerDiffEl = document.getElementById("btn-joker-diff");
@@ -67,6 +71,11 @@ const winnerNameEl = document.getElementById("winner-name");
 const winnerSubEl = document.getElementById("winner-sub");
 const btnRematchEl = document.getElementById("btn-rematch");
 
+const nicknameModalEl = document.getElementById("nickname-modal");
+const inputEditNameEl = document.getElementById("input-edit-name");
+const btnSaveNameEl = document.getElementById("btn-save-name");
+const btnCancelNameEl = document.getElementById("btn-cancel-name");
+
 const rulesModalEl = document.getElementById("rules-modal");
 const btnCloseRulesEl = document.getElementById("btn-close-rules");
 const errorToastEl = document.getElementById("error-toast");
@@ -78,9 +87,11 @@ let roomId = null;
 let signedToken = null;
 let tgInitData = "";
 let serverOffsetMs = 0;
+let currentNickname = "";
 
 let gameState = null;
 let selectedCardIds = [];
+let prevOpponentSelectCounts = new Map();
 let lastRoundIntroPlayed = 0;
 let lastPileCount = 0;
 let lastResolutionStartedAt = 0;
@@ -236,9 +247,72 @@ function toggleSelectCard(cardId) {
     }
     selectedCardIds.push(cardId);
   }
+  sound.playCardPick();
   sound.haptic("light");
+  sendMsg({ type: "select_preview", count: selectedCardIds.length });
   renderMyHand();
   renderActionButtons();
+}
+
+async function fetchSavedProfile() {
+  const url = new URL("/api/liar/profile", window.location.origin);
+  if (tgInitData) {
+    url.searchParams.set("initData", tgInitData);
+  } else if (signedToken) {
+    url.searchParams.set("token", signedToken);
+  } else {
+    url.searchParams.set("pid", getGuestId());
+  }
+  try {
+    const res = await fetch(url.toString());
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function persistNickname(rawName, { broadcastRename = true } = {}) {
+  const cleanName = (rawName || "").trim().replace(/\s+/g, " ").slice(0, 18);
+  if (!cleanName) {
+    showToast("닉네임을 1글자 이상 입력해 주세요.");
+    return null;
+  }
+
+  localStorage.setItem("liar_guest_name", cleanName);
+  currentNickname = cleanName;
+  inputNameEl.value = cleanName;
+  if (lobbyMyNameEl) lobbyMyNameEl.textContent = cleanName;
+
+  try {
+    const payload = { nickname: cleanName };
+    if (tgInitData) {
+      payload.initData = tgInitData;
+    } else if (signedToken) {
+      payload.token = signedToken;
+    } else {
+      payload.pid = getGuestId();
+    }
+    const res = await fetch("/api/liar/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.nickname) {
+        currentNickname = data.nickname;
+        localStorage.setItem("liar_guest_name", data.nickname);
+      }
+    }
+  } catch {
+    // Keep local fallback if offline
+  }
+
+  if (broadcastRename && ws && ws.readyState === WebSocket.OPEN) {
+    sendMsg({ type: "rename", name: currentNickname });
+  }
+  return currentNickname;
 }
 
 function sendMsg(payload) {
@@ -251,10 +325,9 @@ function sendMsg(payload) {
 
 function connectToRoom(targetRoomId, playerName) {
   roomId = targetRoomId.trim().toUpperCase();
-  const cleanName = (playerName || getSavedName() || "용사").trim().slice(0, 18);
-  if (!tgInitData && !signedToken) {
-    localStorage.setItem("liar_guest_name", cleanName);
-  }
+  const cleanName = (playerName || currentNickname || getSavedName() || "용사").trim().slice(0, 18);
+  currentNickname = cleanName;
+  localStorage.setItem("liar_guest_name", cleanName);
 
   // Update browser URL cleanly to /liecard/<roomId> without reloading
   const newUrl = new URL(window.location.href);
@@ -281,8 +354,10 @@ function connectToRoom(targetRoomId, playerName) {
 
   if (tgInitData) {
     wsUrl.searchParams.set("initData", tgInitData);
+    if (cleanName) wsUrl.searchParams.set("name", cleanName);
   } else if (signedToken) {
     wsUrl.searchParams.set("token", signedToken);
+    if (cleanName) wsUrl.searchParams.set("name", cleanName);
   } else {
     wsUrl.searchParams.set("pid", getGuestId());
     wsUrl.searchParams.set("name", cleanName);
@@ -324,7 +399,7 @@ function connectToRoom(targetRoomId, playerName) {
     if (ws !== socket) return;
     if (ev.code === 4000) return; // Replaced by another tab
     reconnectTimer = setTimeout(() => {
-      if (roomId) connectToRoom(roomId, cleanName);
+      if (roomId) connectToRoom(roomId, currentNickname || cleanName);
     }, 1800);
   });
 }
@@ -354,6 +429,28 @@ function clearRevealSequence() {
 function onStateUpdate(nextState) {
   const prevState = gameState;
   gameState = nextState;
+
+  // Keep synced self nickname updated
+  const me = getPlayerById(gameState.selfId);
+  if (me?.name) {
+    currentNickname = me.name;
+    inputNameEl.value = me.name;
+  }
+
+  // Play soft card-pick rustle when another player readies cards on their turn
+  if (gameState.phase === "playing") {
+    for (const p of gameState.players) {
+      if (p.id === gameState.selfId) continue;
+      const prevCount = prevOpponentSelectCounts.get(p.id) ?? 0;
+      const nextCount = p.selectedCount ?? 0;
+      if (nextCount !== prevCount && nextCount > 0) {
+        sound.playCardPick();
+      }
+      prevOpponentSelectCounts.set(p.id, nextCount);
+    }
+  } else {
+    prevOpponentSelectCounts.clear();
+  }
 
   // Prune any selected cards no longer in hand
   const handIds = new Set(gameState.myHand.map((c) => c.id));
@@ -417,6 +514,11 @@ function renderLobby() {
   lobbyOverlayEl.classList.remove("hidden");
   lobbyRoomCodeEl.textContent = gameState.roomId;
 
+  const me = getPlayerById(gameState.selfId);
+  if (lobbyMyNameEl) {
+    lobbyMyNameEl.textContent = me?.name || currentNickname || "용사";
+  }
+
   const isHost = gameState.hostId === gameState.selfId;
 
   // Roster slots (up to 4 seats)
@@ -439,10 +541,10 @@ function renderLobby() {
         left.appendChild(tag);
       }
       if (p.id === gameState.selfId) {
-        const me = document.createElement("span");
-        me.className = "host-tag";
-        me.textContent = "나";
-        left.appendChild(me);
+        const meTag = document.createElement("span");
+        meTag.className = "host-tag";
+        meTag.textContent = "나";
+        left.appendChild(meTag);
       }
       row.appendChild(left);
 
@@ -502,6 +604,8 @@ function renderOpponents() {
 
   for (const p of opponents) {
     const isTurn = gameState.phase === "playing" && gameState.turnPlayerId === p.id;
+    const readyCount = isTurn ? Math.min(p.selectedCount ?? 0, p.handCount) : 0;
+
     const card = document.createElement("div");
     card.className = "seat-card";
     card.dataset.playerId = p.id;
@@ -527,9 +631,16 @@ function renderOpponents() {
 
     let miniCardsHtml = "";
     const showCards = Math.min(5, p.handCount);
+    const raisedStartIdx = Math.max(0, showCards - readyCount);
     for (let i = 0; i < showCards; i++) {
-      miniCardsHtml += `<span class="mini-card-back"></span>`;
+      const raised = readyCount > 0 && i >= raisedStartIdx ? " raised" : "";
+      miniCardsHtml += `<span class="mini-card-back${raised}"></span>`;
     }
+
+    const readyHintHtml =
+      readyCount > 0
+        ? `<div class="seat-ready-hint">🃏 ${readyCount}장 준비 중...</div>`
+        : "";
 
     card.innerHTML = `
       <div class="seat-head">
@@ -546,6 +657,7 @@ function renderOpponents() {
           <span class="revolver-odds">${oddsText}</span>
         </div>
       </div>
+      ${readyHintHtml}
       <div class="seat-turn-bar"><div class="seat-turn-bar-fill" data-turn-bar="${p.id}"></div></div>
     `;
     opponentsRowEl.appendChild(card);
@@ -677,6 +789,16 @@ function renderActionButtons() {
       : `카드 제출 (1~${Math.max(1, maxAllowed)}장)`;
 
   btnDoubtEl.disabled = !canDoubt;
+  btnDoubtEl.classList.toggle("armed", canDoubt);
+  if (revolverCtaLabelEl) {
+    if (canDoubt) {
+      revolverCtaLabelEl.textContent = "거짓말! · 리볼버 클릭";
+    } else if (isMyTurn && !gameState.lastPlay) {
+      revolverCtaLabelEl.textContent = "첫 턴 · 카드 제출";
+    } else {
+      revolverCtaLabelEl.textContent = "테이블 위 리볼버";
+    }
+  }
 }
 
 /** Spec 6: Multi-stage VFX & SFX Resolution Sequence */
@@ -898,9 +1020,48 @@ rulesModalEl.addEventListener("click", (e) => {
 roomChipEl.addEventListener("click", copyInviteLink);
 btnCopyInviteEl.addEventListener("click", copyInviteLink);
 
+function openNicknameModal() {
+  const current =
+    getPlayerById(gameState?.selfId)?.name ||
+    currentNickname ||
+    inputNameEl.value.trim() ||
+    getSavedName() ||
+    "";
+  inputEditNameEl.value = current;
+  nicknameModalEl.classList.remove("hidden");
+  setTimeout(() => {
+    inputEditNameEl.focus();
+    inputEditNameEl.select();
+  }, 40);
+}
+
+async function submitNicknameModal() {
+  const saved = await persistNickname(inputEditNameEl.value, { broadcastRename: true });
+  if (!saved) return;
+  nicknameModalEl.classList.add("hidden");
+  showToast(`닉네임이 '${saved}'(으)로 저장되었습니다.`, true);
+}
+
+btnEditNameEl.addEventListener("click", openNicknameModal);
+btnLobbyEditNameEl.addEventListener("click", openNicknameModal);
+btnSaveNameEl.addEventListener("click", submitNicknameModal);
+btnCancelNameEl.addEventListener("click", () => {
+  nicknameModalEl.classList.add("hidden");
+});
+nicknameModalEl.addEventListener("click", (e) => {
+  if (e.target === nicknameModalEl) nicknameModalEl.classList.add("hidden");
+});
+inputEditNameEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitNicknameModal();
+  }
+});
+
 btnCreateRoomEl.addEventListener("click", async () => {
   sound.unlock();
-  const name = inputNameEl.value.trim() || "용사";
+  const rawName = inputNameEl.value.trim() || currentNickname || "용사";
+  const name = (await persistNickname(rawName, { broadcastRename: false })) || rawName;
   try {
     const res = await fetch("/api/liar/rooms", { method: "POST" });
     const data = await res.json();
@@ -910,14 +1071,15 @@ btnCreateRoomEl.addEventListener("click", async () => {
   }
 });
 
-btnJoinRoomEl.addEventListener("click", () => {
+btnJoinRoomEl.addEventListener("click", async () => {
   sound.unlock();
   const code = inputRoomEl.value.trim().toUpperCase();
   if (code.length < 3) {
     showToast("방 코드를 3자리 이상 입력해 주세요.");
     return;
   }
-  const name = inputNameEl.value.trim() || "용사";
+  const rawName = inputNameEl.value.trim() || currentNickname || "용사";
+  const name = (await persistNickname(rawName, { broadcastRename: false })) || rawName;
   connectToRoom(code, name);
 });
 
@@ -958,6 +1120,7 @@ btnSubmitEl.addEventListener("click", () => {
 
 btnDoubtEl.addEventListener("click", () => {
   sound.unlock();
+  sound.playHammerCock();
   sendMsg({ type: "doubt" });
 });
 
@@ -970,7 +1133,7 @@ btnRematchEl.addEventListener("click", () => {
 window.addEventListener("pointerdown", () => sound.unlock(), { once: true });
 
 // Bootstrap
-function bootstrap() {
+async function bootstrap() {
   muteBtnEl.textContent = sound.muted ? "🔇" : "🔊";
 
   const params = new URLSearchParams(window.location.search);
@@ -981,16 +1144,28 @@ function bootstrap() {
 
   initTelegramWebApp();
 
-  if (!inputNameEl.value) {
-    inputNameEl.value = getSavedName();
+  // Load saved nickname from Cloudflare D1 (shared across Telegram & Web sessions)
+  const profile = await fetchSavedProfile();
+  const savedRemoteName = profile?.savedNickname || "";
+  const effectiveName =
+    savedRemoteName ||
+    inputNameEl.value.trim() ||
+    getSavedName() ||
+    profile?.defaultNickname ||
+    "";
+
+  if (effectiveName) {
+    currentNickname = effectiveName;
+    inputNameEl.value = effectiveName;
+    localStorage.setItem("liar_guest_name", effectiveName);
   }
   if (roomId) {
     inputRoomEl.value = roomId;
   }
 
-  // Auto-enter if authenticated via Telegram or already have room + saved name
-  if (roomId && (tgInitData || signedToken || getSavedName())) {
-    connectToRoom(roomId, inputNameEl.value || getSavedName());
+  // Auto-enter if authenticated via Telegram or already have room + saved nickname
+  if (roomId && (tgInitData || signedToken || savedRemoteName || getSavedName())) {
+    connectToRoom(roomId, currentNickname || getSavedName());
   } else {
     gateOverlayEl.classList.remove("hidden");
   }

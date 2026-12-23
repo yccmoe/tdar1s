@@ -208,6 +208,7 @@ export function joinPlayer(
     alive: true,
     roundStatus: "active",
     hand: [],
+    selectedCount: 0,
     revolver: { bulletChamber: 0, chambersFired: 0 },
     connected: true,
     disconnectedAt: null,
@@ -220,6 +221,50 @@ export function joinPlayer(
 
   pushNotice(state, `${cleanName} 님이 테이블에 착석했습니다.`, "info", now);
   return { ok: true };
+}
+
+export function renamePlayer(
+  state: GameRoomState,
+  playerId: string,
+  newName: string,
+  now: number
+): { ok: boolean; error?: string; name?: string } {
+  const cleanName = newName.trim().slice(0, 18);
+  if (!cleanName) {
+    return { ok: false, error: "닉네임을 1글자 이상 입력해 주세요." };
+  }
+  const player = state.players.find((p) => p.id === playerId && !p.isBot);
+  if (!player) {
+    return { ok: false, error: "플레이어를 찾을 수 없습니다." };
+  }
+  const prevName = player.name;
+  player.name = cleanName;
+  if (prevName !== cleanName) {
+    pushNotice(state, `${prevName} → ${cleanName}(으)로 닉네임을 변경했습니다.`, "info", now);
+  }
+  return { ok: true, name: cleanName };
+}
+
+export function setSelectionPreview(
+  state: GameRoomState,
+  playerId: string,
+  count: number
+): { ok: boolean; changed: boolean } {
+  if (state.phase !== "playing" || state.turnPlayerId !== playerId) {
+    return { ok: true, changed: false };
+  }
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || !player.alive || player.roundStatus !== "active") {
+    return { ok: true, changed: false };
+  }
+  const maxAllowed = Math.min(MAX_SUBMIT_CARDS, player.hand.length);
+  const clamped = Math.max(0, Math.min(maxAllowed, Math.floor(Number(count) || 0)));
+  const prev = player.selectedCount ?? 0;
+  if (prev === clamped) {
+    return { ok: true, changed: false };
+  }
+  player.selectedCount = clamped;
+  return { ok: true, changed: true };
 }
 
 export function addBotPlayer(
@@ -252,6 +297,7 @@ export function addBotPlayer(
     alive: true,
     roundStatus: "active",
     hand: [],
+    selectedCount: 0,
     revolver: { bulletChamber: 0, chambersFired: 0 },
     connected: true,
     disconnectedAt: null,
@@ -343,6 +389,7 @@ export function startGame(
     player.alive = true;
     player.roundStatus = "active";
     player.hand = [];
+    player.selectedCount = 0;
     player.revolver = {
       bulletChamber: randomInt(REVOLVER_CHAMBERS, rng),
       chambersFired: 0,
@@ -382,6 +429,7 @@ export function resetToLobby(
     p.alive = true;
     p.roundStatus = "active";
     p.hand = [];
+    p.selectedCount = 0;
     p.revolver = { bulletChamber: 0, chambersFired: 0 };
     p.disconnectedAt = null;
     p.disconnectDeadline = null;
@@ -435,6 +483,7 @@ export function startNewRound(
   let cursor = 0;
 
   for (const player of state.players) {
+    player.selectedCount = 0;
     if (player.alive) {
       player.roundStatus = "active";
       player.hand = deck.slice(cursor, cursor + HAND_SIZE);
@@ -549,6 +598,7 @@ export function playCards(
   // Remove submitted cards from current player's hand
   const playedSet = new Set(uniqueIds);
   player.hand = player.hand.filter((c) => !playedSet.has(c.id));
+  player.selectedCount = 0;
   state.tablePileCount += playedCards.length;
   state.lastPlay = {
     playerId: player.id,
@@ -643,6 +693,9 @@ function executeDoubt(
   forced: boolean
 ): void {
   if (!state.lastPlay || !state.targetRank) return;
+  for (const p of state.players) {
+    p.selectedCount = 0;
+  }
 
   const accusedId = state.lastPlay.playerId;
   const revealedCards = [...state.lastPlay.cards];
@@ -809,6 +862,7 @@ export function eliminateDisconnectedPlayer(
   player.alive = false;
   player.roundStatus = "dead";
   player.hand = [];
+  player.selectedCount = 0;
   player.disconnectedAt = null;
   player.disconnectDeadline = null;
 
@@ -984,6 +1038,7 @@ export function serializeRoomForPlayer(
       alive: p.alive,
       roundStatus: p.roundStatus,
       handCount: p.hand.length,
+      selectedCount: p.selectedCount ?? 0,
       chambersFired: p.revolver.chambersFired,
       remainingChambers: Math.max(0, REVOLVER_CHAMBERS - p.revolver.chambersFired),
       connected: p.connected,

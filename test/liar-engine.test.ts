@@ -14,6 +14,8 @@ import {
   eliminateDisconnectedPlayer,
   updateRoomSettings,
   serializeRoomForPlayer,
+  renamePlayer,
+  setSelectionPreview,
   TARGET_RANKS,
 } from "../src/liar/engine";
 import type { Card } from "../src/liar/types";
@@ -304,5 +306,39 @@ describe("Liar's Card Engine", () => {
     const json = JSON.stringify(snap);
     expect(json).not.toContain("bulletChamber");
     expect(snap.players.find((p) => p.id === "p2")?.handCount).toBe(5);
+  });
+
+  it("broadcasts active turn player's ready-card count safely and supports live rename", () => {
+    const state = createInitialRoomState("ROOM7");
+    joinPlayer(state, "p1", "Alice", 1000);
+    joinPlayer(state, "p2", "Bob", 1000);
+
+    const renamed = renamePlayer(state, "p1", "아리스", 1200);
+    expect(renamed.ok).toBe(true);
+    expect(state.players.find((p) => p.id === "p1")?.name).toBe("아리스");
+
+    startGame(state, "p1", 2000, fixedRng(0));
+    finishRoundIntro(state, 5000, fixedRng(0));
+
+    const turnId = state.turnPlayerId!;
+    const otherId = state.players.find((p) => p.id !== turnId)!.id;
+
+    // Non-turn player cannot change selectedCount
+    expect(setSelectionPreview(state, otherId, 2).changed).toBe(false);
+    expect(state.players.find((p) => p.id === otherId)!.selectedCount).toBe(0);
+
+    // Active player readies 2 cards -> visible as count only to opponent
+    expect(setSelectionPreview(state, turnId, 2).changed).toBe(true);
+    const oppSnap = serializeRoomForPlayer(state, otherId, 6000);
+    expect(oppSnap.players.find((p) => p.id === turnId)?.selectedCount).toBe(2);
+
+    // Clamps above 3
+    expect(setSelectionPreview(state, turnId, 9).changed).toBe(true);
+    expect(state.players.find((p) => p.id === turnId)!.selectedCount).toBe(3);
+
+    // Playing cards resets selectedCount back to 0
+    const activePlayer = state.players.find((p) => p.id === turnId)!;
+    playCards(state, turnId, [activePlayer.hand[0].id], 7000, fixedRng(0));
+    expect(activePlayer.selectedCount).toBe(0);
   });
 });

@@ -13,6 +13,7 @@ import {
   resolvePlayerIdentity,
   sanitizeRoomCode,
 } from "./liar/auth";
+import { getSavedNickname, normalizeNickname, saveNickname } from "./liar/profile";
 import { LiarGameRoom } from "./liar/room";
 
 export { LiarGameRoom };
@@ -97,17 +98,62 @@ export default {
       }
 
       const player = await resolvePlayerIdentity(url, roomId, env.BOT_TOKEN);
+      const savedNickname = await getSavedNickname(env.DB, player.id);
+      const explicitName = normalizeNickname(url.searchParams.get("name"));
+      const resolvedName =
+        player.source === "guest"
+          ? explicitName || savedNickname || player.name
+          : savedNickname || explicitName || player.name;
+
       const stub = env.LIAR_ROOM.getByName(roomId);
 
       const forwardUrl = new URL(request.url);
       forwardUrl.searchParams.set("room", roomId);
       forwardUrl.searchParams.set("playerId", player.id);
-      forwardUrl.searchParams.set("playerName", player.name);
+      forwardUrl.searchParams.set("playerName", resolvedName);
 
       return stub.fetch(new Request(forwardUrl.toString(), request));
     }
 
     // 2. Liar's Card REST API
+    if (pathname === "/api/liar/profile" && request.method === "GET") {
+      const player = await resolvePlayerIdentity(url, null, env.BOT_TOKEN);
+      const savedNickname = await getSavedNickname(env.DB, player.id);
+      return Response.json({
+        playerId: player.id,
+        source: player.source,
+        savedNickname,
+        defaultNickname: player.name,
+        effectiveNickname: savedNickname ?? player.name,
+      });
+    }
+
+    if (pathname === "/api/liar/profile" && request.method === "POST") {
+      try {
+        const body = (await request.json()) as {
+          nickname?: string;
+          initData?: string;
+          token?: string;
+          pid?: string;
+        };
+        const authUrl = new URL(request.url);
+        if (body.initData) authUrl.searchParams.set("initData", body.initData);
+        if (body.token) authUrl.searchParams.set("token", body.token);
+        if (body.pid) authUrl.searchParams.set("pid", body.pid);
+
+        const player = await resolvePlayerIdentity(authUrl, null, env.BOT_TOKEN);
+        const saved = await saveNickname(env.DB, player.id, body.nickname ?? "");
+        return Response.json({
+          playerId: player.id,
+          source: player.source,
+          nickname: saved,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "닉네임을 저장하지 못했습니다.";
+        return Response.json({ error: message }, { status: 400 });
+      }
+    }
+
     if (pathname === "/api/liar/rooms" && request.method === "POST") {
       const roomId = generateRoomCode();
       return Response.json({ roomId });

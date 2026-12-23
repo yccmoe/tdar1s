@@ -309,10 +309,39 @@ body {
   border: 1px solid hsla(40, 56%, 58%, 0.65);
   margin-left: -6px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .mini-card-back:first-child {
   margin-left: 0;
+}
+
+.mini-card-back.raised {
+  transform: translateY(-7px) rotate(-4deg);
+  border-color: var(--brass-bright);
+  box-shadow: 0 4px 10px hsla(42, 80%, 60%, 0.55);
+  background: linear-gradient(135deg, hsl(353, 68%, 42%), hsl(353, 65%, 24%));
+}
+
+.seat-ready-hint {
+  margin-top: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--brass-bright);
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  animation: readyPulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes readyPulse {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .hand-count-text {
@@ -714,7 +743,7 @@ body {
   cursor: pointer;
   padding: 0;
   color: var(--ink);
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease, filter 0.25s ease, opacity 0.25s ease;
   flex-shrink: 0;
 }
 
@@ -738,7 +767,8 @@ body {
 
 .play-card.disabled {
   cursor: default;
-  opacity: 0.78;
+  filter: brightness(0.6) saturate(0.82);
+  opacity: 0.72;
 }
 
 .play-card.suit-red {
@@ -1461,6 +1491,176 @@ body {
   border-color: hsla(146, 60%, 60%, 0.55);
 }
 
+/* Single Submit Action Bar */
+.action-bar.single-action {
+  grid-template-columns: 1fr;
+  max-width: 340px;
+}
+
+/* Realistic Tabletop Revolver on Felt Table */
+.revolver-table-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+.table-revolver-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 2px 14px 4px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+  opacity: 0.68;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, filter 0.24s ease;
+}
+
+.table-revolver-svg {
+  width: clamp(124px, 30vw, 156px);
+  height: auto;
+  display: block;
+  transform: rotate(-4deg);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+}
+
+.revolver-hammer {
+  transform-origin: 68px 34px;
+  transition: transform 0.22s ease;
+}
+
+.revolver-cta-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--ink-muted);
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: all 0.22s ease;
+}
+
+.table-revolver-btn.armed {
+  cursor: pointer;
+  opacity: 1;
+}
+
+.table-revolver-btn.armed .table-revolver-svg {
+  transform: rotate(-7deg) translateY(-2px) scale(1.04);
+  filter: drop-shadow(0 0 14px hsla(353, 82%, 48%, 0.45));
+}
+
+.table-revolver-btn.armed .revolver-hammer {
+  transform: rotate(-22deg);
+}
+
+.table-revolver-btn.armed .revolver-cta-label {
+  color: hsl(353, 95%, 88%);
+  background: linear-gradient(180deg, hsla(353, 72%, 44%, 0.88), hsla(353, 74%, 28%, 0.92));
+  border-color: hsla(40, 62%, 66%, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  animation: revolverReadyPulse 1.3s ease-in-out infinite alternate;
+}
+
+.table-revolver-btn.armed:hover .table-revolver-svg {
+  transform: rotate(-10deg) translateY(-5px) scale(1.08);
+  filter: drop-shadow(0 4px 18px hsla(353, 86%, 54%, 0.65));
+}
+
+.table-revolver-btn.armed:active .table-revolver-svg {
+  transform: rotate(-2deg) translateY(1px) scale(0.99);
+}
+
+@keyframes revolverReadyPulse {
+  from {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  to {
+    box-shadow: 0 4px 18px hsla(353, 80%, 50%, 0.55);
+  }
+}
+
+/* Nickname Edit Controls (Self Dock & Lobby) */
+.name-edit-chip {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--brass-bright);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.name-edit-chip:hover {
+  background: hsla(40, 56%, 58%, 0.2);
+  border-color: var(--border-strong);
+}
+
+.lobby-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: hsla(40, 42%, 50%, 0.1);
+  border: 1px solid var(--border-subtle);
+}
+
+.lobby-profile-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lobby-profile-label {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.lobby-profile-name {
+  font-size: 0.88rem;
+  color: var(--brass-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-inline-edit {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ivory);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.btn-inline-edit:hover {
+  background: hsla(40, 56%, 58%, 0.22);
+}
+
 @media (max-width: 420px) {
   .brand-title {
     font-size: 0.84rem;
@@ -1469,19 +1669,22 @@ body {
     display: none;
   }
   .target-plaque {
-    width: 84px;
-    height: 114px;
+    width: 80px;
+    height: 108px;
   }
   .plaque-rank {
-    font-size: 2.35rem;
+    font-size: 2.2rem;
   }
   .pile-stack {
-    width: 84px;
-    height: 110px;
+    width: 80px;
+    height: 104px;
   }
   .pile-card-back {
-    width: 72px;
-    height: 100px;
+    width: 68px;
+    height: 94px;
+  }
+  .table-revolver-svg {
+    width: 132px;
   }
   .seat-card {
     padding: 7px 8px;
