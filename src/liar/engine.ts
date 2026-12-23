@@ -1,3 +1,4 @@
+import { formatString, STRINGS } from "./strings";
 import type {
   Card,
   ClientGameSnapshot,
@@ -21,8 +22,6 @@ export const REVOLVER_CHAMBERS = 6;
 export const ROUND_INTRO_MS = 2100;
 export const DEFAULT_TURN_DURATION_SEC = 20;
 export const DEFAULT_DISCONNECT_GRACE_SEC = 15;
-
-const BOT_NAMES = ["아리스", "모모이", "미도리", "유즈"] as const;
 
 export type RngFn = () => number;
 
@@ -84,6 +83,8 @@ export function createInitialRoomState(roomId: string): GameRoomState {
     turnDeadline: null,
     phaseDeadline: null,
     botActionAt: null,
+    pendingBotCardIds: null,
+    emptyRoomDeadline: null,
     resolution: null,
     winnerId: null,
     noticeSeq: 0,
@@ -95,7 +96,8 @@ function pushNotice(
   state: GameRoomState,
   text: string,
   tone: RoomNotice["tone"],
-  now: number
+  now: number,
+  routine = false
 ): void {
   state.noticeSeq += 1;
   state.lastNotice = {
@@ -103,6 +105,7 @@ function pushNotice(
     text,
     tone,
     createdAt: now,
+    ...(routine ? { routine: true } : {}),
   };
 }
 
@@ -184,7 +187,7 @@ export function joinPlayer(
   name: string,
   now: number
 ): { ok: boolean; error?: string } {
-  const cleanName = name.trim().slice(0, 18) || "용사";
+  const cleanName = name.trim().slice(0, 18) || STRINGS.table.defaultName;
   const existing = state.players.find((p) => p.id === playerId);
   if (existing) {
     existing.name = cleanName;
@@ -198,11 +201,11 @@ export function joinPlayer(
   }
 
   if (state.phase !== "lobby") {
-    return { ok: false, error: "이미 진행 중인 게임입니다." };
+    return { ok: false, error: STRINGS.errors.gameInProgress };
   }
 
   if (state.players.length >= MAX_PLAYERS) {
-    return { ok: false, error: `방이 가득 찼습니다 (최대 ${MAX_PLAYERS}명).` };
+    return { ok: false, error: formatString(STRINGS.errors.roomFull, { max: MAX_PLAYERS }) };
   }
 
   state.players.push({
@@ -224,7 +227,7 @@ export function joinPlayer(
     state.hostId = playerId;
   }
 
-  pushNotice(state, `${cleanName} 님이 테이블에 착석했습니다.`, "info", now);
+  pushNotice(state, formatString(STRINGS.notices.joined, { name: cleanName }), "info", now);
   return { ok: true };
 }
 
@@ -236,16 +239,21 @@ export function renamePlayer(
 ): { ok: boolean; error?: string; name?: string } {
   const cleanName = newName.trim().slice(0, 18);
   if (!cleanName) {
-    return { ok: false, error: "닉네임을 1글자 이상 입력해 주세요." };
+    return { ok: false, error: STRINGS.errors.emptyNickname };
   }
   const player = state.players.find((p) => p.id === playerId && !p.isBot);
   if (!player) {
-    return { ok: false, error: "플레이어를 찾을 수 없습니다." };
+    return { ok: false, error: STRINGS.errors.playerNotFound };
   }
   const prevName = player.name;
   player.name = cleanName;
   if (prevName !== cleanName) {
-    pushNotice(state, `${prevName} → ${cleanName}(으)로 닉네임을 변경했습니다.`, "info", now);
+    pushNotice(
+      state,
+      formatString(STRINGS.notices.renamed, { prevName, newName: cleanName }),
+      "info",
+      now
+    );
   }
   return { ok: true, name: cleanName };
 }
@@ -278,20 +286,24 @@ export function addBotPlayer(
   now: number
 ): { ok: boolean; error?: string } {
   if (state.phase !== "lobby") {
-    return { ok: false, error: "대기실에서만 AI를 추가할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.addBotLobbyOnly };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 AI를 추가할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.addBotHostOnly };
   }
   if (state.players.length >= MAX_PLAYERS) {
-    return { ok: false, error: `최대 ${MAX_PLAYERS}명까지 참가할 수 있습니다.` };
+    return {
+      ok: false,
+      error: formatString(STRINGS.errors.maxPlayersReached, { max: MAX_PLAYERS }),
+    };
   }
 
   const usedNames = new Set(state.players.map((p) => p.name));
-  const botName =
-    BOT_NAMES.find((n) => !usedNames.has(`🤖 ${n}`)) ??
-    `🤖 AI-${state.players.length + 1}`;
-  const displayName = botName.startsWith("🤖") ? botName : `🤖 ${botName}`;
+  const botPrefix = STRINGS.bots.prefix;
+  const availableName = STRINGS.bots.names.find((n) => !usedNames.has(`${botPrefix}${n}`));
+  const displayName = availableName
+    ? `${botPrefix}${availableName}`
+    : `${STRINGS.bots.fallbackPrefix}${state.players.length + 1}`;
   const botId = `bot_${state.players.length + 1}_${now.toString(36)}`;
 
   state.players.push({
@@ -309,7 +321,7 @@ export function addBotPlayer(
     disconnectDeadline: null,
   });
 
-  pushNotice(state, `${displayName} 봇이 참가했습니다.`, "info", now);
+  pushNotice(state, formatString(STRINGS.notices.botAdded, { name: displayName }), "info", now);
   return { ok: true };
 }
 
@@ -320,18 +332,23 @@ export function removeBotPlayer(
   now: number
 ): { ok: boolean; error?: string } {
   if (state.phase !== "lobby") {
-    return { ok: false, error: "대기실에서만 AI를 제거할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.removeBotLobbyOnly };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 AI를 제거할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.removeBotHostOnly };
   }
   const idx = state.players.findIndex((p) => p.id === botId && p.isBot);
   if (idx === -1) {
-    return { ok: false, error: "해당 AI를 찾을 수 없습니다." };
+    return { ok: false, error: STRINGS.errors.botNotFound };
   }
   const [removed] = state.players.splice(idx, 1);
   reindexSeats(state);
-  pushNotice(state, `${removed.name} 봇이 퇴장했습니다.`, "info", now);
+  pushNotice(
+    state,
+    formatString(STRINGS.notices.botRemoved, { name: removed.name }),
+    "info",
+    now
+  );
   return { ok: true };
 }
 
@@ -342,13 +359,13 @@ export function shuffleLobbySeats(
   rng: RngFn = cryptoRng
 ): { ok: boolean; error?: string } {
   if (state.phase !== "lobby") {
-    return { ok: false, error: "대기실에서만 자리를 바꿀 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.shuffleLobbyOnly };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 자리를 바꿀 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.shuffleHostOnly };
   }
   if (state.players.length < MIN_PLAYERS) {
-    return { ok: false, error: "2명 이상일 때 자리를 섞을 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.shuffleMinPlayers };
   }
 
   const prevOrder = state.players.map((p) => p.id).join(",");
@@ -360,7 +377,7 @@ export function shuffleLobbySeats(
   }
   state.players = nextPlayers;
   reindexSeats(state);
-  pushNotice(state, "🔀 테이블 좌석을 무작위로 섞었습니다!", "info", now);
+  pushNotice(state, STRINGS.notices.seatsShuffled, "info", now);
   return { ok: true };
 }
 
@@ -371,10 +388,10 @@ export function updateRoomSettings(
   now: number
 ): { ok: boolean; error?: string } {
   if (state.phase !== "lobby") {
-    return { ok: false, error: "게임 시작 전에만 설정을 변경할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.settingsLobbyOnly };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 규칙을 변경할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.settingsHostOnly };
   }
   if (
     patch.jokerMode &&
@@ -383,12 +400,7 @@ export function updateRoomSettings(
       patch.jokerMode === "devil")
   ) {
     state.settings.jokerMode = patch.jokerMode;
-    const modeLabel =
-      patch.jokerMode === "differential"
-        ? "조커 규칙: 차등형 (컬러 조커 포함 시 전체 참)"
-        : patch.jokerMode === "classic"
-          ? "조커 규칙: 정통형 (모든 조커 1장만 참)"
-          : "😈 데빌 모드: 컬러 조커가 악마 카드! 공개 시 무조건 참 + 제출자 외 전원 방아쇠 사격!";
+    const modeLabel = STRINGS.lobby.jokerModes[patch.jokerMode].notice;
     pushNotice(state, modeLabel, patch.jokerMode === "devil" ? "danger" : "info", now);
   }
   if (patch.turnDurationSec !== undefined) {
@@ -406,16 +418,16 @@ export function startGame(
   rng: RngFn = cryptoRng
 ): { ok: boolean; error?: string } {
   if (state.phase !== "lobby" && state.phase !== "finished") {
-    return { ok: false, error: "이미 게임이 진행 중입니다." };
+    return { ok: false, error: STRINGS.errors.gameInProgress };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 게임을 시작할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.startHostOnly };
   }
   if (state.players.length < MIN_PLAYERS) {
-    return { ok: false, error: `최소 ${MIN_PLAYERS}명이 필요합니다.` };
+    return { ok: false, error: formatString(STRINGS.errors.minPlayers, { min: MIN_PLAYERS }) };
   }
   if (state.players.length > MAX_PLAYERS) {
-    return { ok: false, error: `최대 ${MAX_PLAYERS}명까지 가능합니다.` };
+    return { ok: false, error: formatString(STRINGS.errors.maxPlayers, { max: MAX_PLAYERS }) };
   }
 
   // Keep the lobby seat order (use '자리바꾸기' in lobby to randomize seating)
@@ -452,10 +464,10 @@ export function resetToLobby(
   now: number
 ): { ok: boolean; error?: string } {
   if (state.phase !== "finished") {
-    return { ok: false, error: "종료된 게임에서만 대기실로 돌아갈 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.rematchFinishedOnly };
   }
   if (state.hostId !== requesterId) {
-    return { ok: false, error: "방장만 새 게임을 준비할 수 있습니다." };
+    return { ok: false, error: STRINGS.errors.rematchHostOnly };
   }
 
   // Remove disconnected human players when returning to lobby
@@ -491,7 +503,7 @@ export function resetToLobby(
   state.resolution = null;
   state.winnerId = null;
 
-  pushNotice(state, "대기실로 돌아왔습니다. 새 게임을 준비하세요!", "info", now);
+  pushNotice(state, STRINGS.notices.returnedToLobby, "info", now);
   return { ok: true };
 }
 
@@ -551,7 +563,11 @@ export function startNewRound(
 
   pushNotice(
     state,
-    customNotice ?? `라운드 ${state.roundNumber} — 이번 판 목표는 [ ${state.targetRank} ] 입니다!`,
+    customNotice ??
+      formatString(STRINGS.notices.roundStart, {
+        round: state.roundNumber,
+        rank: state.targetRank,
+      }),
     "info",
     now
   );
@@ -597,15 +613,15 @@ export function playCards(
   options?: { autoPlayed?: boolean }
 ): { ok: boolean; error?: string } {
   if (state.phase !== "playing") {
-    return { ok: false, error: "지금은 카드를 낼 수 없는 상태입니다." };
+    return { ok: false, error: STRINGS.errors.cannotPlayNow };
   }
   if (state.turnPlayerId !== playerId) {
-    return { ok: false, error: "당신의 차례가 아닙니다." };
+    return { ok: false, error: STRINGS.errors.notYourTurn };
   }
 
   const player = state.players.find((p) => p.id === playerId);
   if (!player || !player.alive || player.roundStatus !== "active") {
-    return { ok: false, error: "행동할 수 없는 플레이어입니다." };
+    return { ok: false, error: STRINGS.errors.cannotAct };
   }
 
   const uniqueIds = Array.from(new Set(cardIds));
@@ -613,7 +629,7 @@ export function playCards(
   if (uniqueIds.length < 1 || uniqueIds.length > maxAllowed) {
     return {
       ok: false,
-      error: `카드는 1장 이상, 최대 ${maxAllowed}장까지 제출할 수 있습니다.`,
+      error: formatString(STRINGS.errors.invalidCardCount, { max: maxAllowed }),
     };
   }
 
@@ -621,7 +637,7 @@ export function playCards(
   for (const id of uniqueIds) {
     const found = player.hand.find((c) => c.id === id);
     if (!found) {
-      return { ok: false, error: "보유하지 않은 카드가 포함되어 있습니다." };
+      return { ok: false, error: STRINGS.errors.cardNotOwned };
     }
     playedCards.push(found);
   }
@@ -650,16 +666,21 @@ export function playCards(
   if (options?.autoPlayed) {
     pushNotice(
       state,
-      `⏱️ 시간 초과! ${player.name} 님이 카드 1장을 자동 제출했습니다.`,
+      formatString(STRINGS.notices.autoPlayed, { name: player.name }),
       "warning",
       now
     );
   } else {
     pushNotice(
       state,
-      `${player.name} 님이 ${state.targetRank} ${playedCards.length}장을 내려놓았습니다.`,
+      formatString(STRINGS.notices.played, {
+        name: player.name,
+        rank: state.targetRank ?? "",
+        count: playedCards.length,
+      }),
       "info",
-      now
+      now,
+      true
     );
   }
 
@@ -709,16 +730,16 @@ export function declareDoubt(
   now: number
 ): { ok: boolean; error?: string } {
   if (state.phase !== "playing") {
-    return { ok: false, error: "지금은 거짓말을 선언할 수 없습니다." };
+    return { ok: false, error: STRINGS.errors.cannotDoubtNow };
   }
   if (state.turnPlayerId !== playerId) {
-    return { ok: false, error: "당신의 차례가 아닙니다." };
+    return { ok: false, error: STRINGS.errors.notYourTurn };
   }
   if (!state.lastPlay) {
-    return { ok: false, error: "빈 테이블에서는 거짓말을 선언할 수 없습니다." };
+    return { ok: false, error: STRINGS.errors.cannotDoubtEmpty };
   }
   if (state.lastPlay.playerId === playerId) {
-    return { ok: false, error: "본인이 낸 카드는 의심할 수 없습니다." };
+    return { ok: false, error: STRINGS.errors.cannotDoubtSelf };
   }
 
   executeDoubt(state, playerId, now, false);
@@ -823,13 +844,17 @@ function executeDoubt(
   state.phaseDeadline = now + revealDurationMs;
 
   const prefix = devilTriggered
-    ? "😈 악마 발동! "
+    ? STRINGS.notices.doubtPrefixDevil
     : forced
-      ? "⚡ 강제 검증 발동! "
-      : "🚨 거짓말 선언! ";
+      ? STRINGS.notices.doubtPrefixForced
+      : STRINGS.notices.doubtPrefixNormal;
   pushNotice(
     state,
-    `${prefix}${challenger.name} 님이 ${accused.name} 님의 카드를 검증합니다.`,
+    formatString(STRINGS.notices.doubtDeclared, {
+      prefix,
+      challenger: challenger.name,
+      accused: accused.name,
+    }),
     "danger",
     now
   );
@@ -855,7 +880,12 @@ export function advanceAfterResolution(
 
     const winner = alivePlayers[0];
     if (winner) {
-      pushNotice(state, `🏆 ${winner.name} 님이 최후의 생존자로 우승했습니다!`, "success", now);
+      pushNotice(
+        state,
+        formatString(STRINGS.notices.winner, { name: winner.name }),
+        "success",
+        now
+      );
     }
     return;
   }
@@ -923,7 +953,7 @@ export function markPlayerDisconnected(
       const nextHuman = state.players.find((p) => !p.isBot);
       state.hostId = nextHuman?.id ?? null;
     }
-    pushNotice(state, `${player.name} 님이 대기실을 나갔습니다.`, "info", now);
+    pushNotice(state, formatString(STRINGS.notices.leftLobby, { name: player.name }), "info", now);
     return;
   }
 
@@ -936,7 +966,10 @@ export function markPlayerDisconnected(
     player.disconnectDeadline = now + state.settings.disconnectGraceSec * 1000;
     pushNotice(
       state,
-      `📡 ${player.name} 님의 연결이 끊겼습니다. (${state.settings.disconnectGraceSec}초 내 재접속 대기)`,
+      formatString(STRINGS.notices.disconnected, {
+        name: player.name,
+        sec: state.settings.disconnectGraceSec,
+      }),
       "warning",
       now
     );
@@ -976,8 +1009,8 @@ export function eliminateDisconnectedPlayer(
     pushNotice(
       state,
       winner
-        ? `🏆 ${player.name} 님의 이탈로 ${winner.name} 님이 우승했습니다!`
-        : `${player.name} 님이 이탈하여 게임이 종료되었습니다.`,
+        ? formatString(STRINGS.notices.dcWinner, { name: player.name, winner: winner.name })
+        : formatString(STRINGS.notices.dcEnded, { name: player.name }),
       "success",
       now
     );
@@ -1001,7 +1034,7 @@ export function eliminateDisconnectedPlayer(
         nextFirst.id,
         now,
         rng,
-        `⚠️ ${player.name} 님이 이탈하여 탈락 처리되었습니다. 라운드를 무효화하고 새 라운드를 시작합니다!`
+        formatString(STRINGS.notices.dcRoundVoided, { name: player.name })
       );
       return;
     }
@@ -1017,7 +1050,12 @@ export function eliminateDisconnectedPlayer(
         return;
       }
     }
-    pushNotice(state, `💀 ${player.name} 님이 미접속으로 탈락했습니다.`, "danger", now);
+    pushNotice(
+      state,
+      formatString(STRINGS.notices.dcEliminated, { name: player.name }),
+      "danger",
+      now
+    );
     return;
   }
 
@@ -1028,7 +1066,12 @@ export function eliminateDisconnectedPlayer(
       state.firstPlayerId = nextFirst.id;
       state.turnPlayerId = nextFirst.id;
     }
-    pushNotice(state, `💀 ${player.name} 님이 미접속으로 탈락했습니다.`, "danger", now);
+    pushNotice(
+      state,
+      formatString(STRINGS.notices.dcEliminated, { name: player.name }),
+      "danger",
+      now
+    );
   }
 }
 

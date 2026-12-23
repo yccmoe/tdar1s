@@ -25,14 +25,14 @@
       <!-- Top HUD -->
       <header class="topbar">
         <div class="brand-group">
-          <h1 class="brand-title">LIAR'S CARD</h1>
+          <h1 class="brand-title" data-i18n="meta.brandTitle">LIAR'S CARD</h1>
           <button
             id="room-chip"
             type="button"
             class="room-chip"
             title="클릭하여 초대 링크 복사"
           >
-            <span>방</span>
+            <span data-i18n="meta.roomChipPrefix">방</span>
             <span id="room-code-text">------</span>
           </button>
         </div>
@@ -68,7 +68,7 @@
             <div class="target-plaque-wrap">
               <div id="target-plaque" class="target-plaque">
                 <div class="target-plaque-face">
-                  <span class="plaque-label">목표</span>
+                  <span class="plaque-label" data-i18n="table.targetLabel">목표</span>
                   <span id="plaque-rank" class="plaque-rank">?</span>
                 </div>
               </div>
@@ -255,37 +255,39 @@
       <div id="gate-overlay" class="overlay hidden">
         <div class="panel">
           <div class="panel-header">
-            <div class="panel-subtitle">AR-1S SALON</div>
-            <h2 class="panel-title">거짓말 카드</h2>
+            <div class="panel-subtitle" data-i18n="gate.subtitle">AR-1S SALON</div>
+            <h2 class="panel-title" data-i18n="gate.title">거짓말 카드</h2>
           </div>
 
           <div class="form-field">
-            <label for="input-name">닉네임 (자동 저장됨)</label>
+            <label for="input-name" data-i18n="gate.nameLabel">닉네임 (자동 저장됨)</label>
             <input
               id="input-name"
               type="text"
               class="text-input"
               maxlength="18"
               placeholder="테이블에서 사용할 이름"
+              data-i18n-placeholder="gate.namePlaceholder"
             />
           </div>
 
           <div class="form-field">
-            <label for="input-room">방 코드 (참가 시 입력)</label>
+            <label for="input-room" data-i18n="gate.roomLabel">방 코드 (참가 시 입력)</label>
             <input
               id="input-room"
               type="text"
               class="text-input mono"
               maxlength="24"
               placeholder="예: A7K9P2"
+              data-i18n-placeholder="gate.roomPlaceholder"
             />
           </div>
 
           <div class="gate-actions">
-            <button id="btn-create-room" type="button" class="btn btn-primary">
+            <button id="btn-create-room" type="button" class="btn btn-primary" data-i18n="gate.btnCreate">
               새 방 만들기
             </button>
-            <button id="btn-join-room" type="button" class="btn btn-secondary">
+            <button id="btn-join-room" type="button" class="btn btn-secondary" data-i18n="gate.btnJoin">
               코드로 입장
             </button>
           </div>
@@ -297,15 +299,15 @@
         <div class="panel">
           <div class="panel-header">
             <div class="panel-subtitle">ROOM · <span id="lobby-room-code">------</span></div>
-            <h2 class="panel-title">테이블 대기실</h2>
+            <h2 class="panel-title" data-i18n="lobby.title">테이블 대기실</h2>
           </div>
 
           <div class="lobby-profile-bar">
             <div class="lobby-profile-info">
-              <span class="lobby-profile-label">내 닉네임</span>
+              <span class="lobby-profile-label" data-i18n="lobby.myNicknameLabel">내 닉네임</span>
               <strong id="lobby-my-name" class="lobby-profile-name">용사</strong>
             </div>
-            <button id="btn-lobby-edit-name" type="button" class="btn-inline-edit">
+            <button id="btn-lobby-edit-name" type="button" class="btn-inline-edit" data-i18n="lobby.btnEditNickname">
               ✎ 변경
             </button>
           </div>
@@ -314,11 +316,11 @@
 
           <div class="settings-box">
             <div class="setting-row">
-              <span class="setting-label">조커 모드</span>
+              <span class="setting-label" data-i18n="lobby.jokerModeLabel">조커 모드</span>
               <div class="segmented">
-                <button id="btn-joker-diff" type="button" class="active">차등형</button>
-                <button id="btn-joker-classic" type="button">정통형</button>
-                <button id="btn-joker-devil" type="button">데빌 😈</button>
+                <button id="btn-joker-diff" type="button" class="active" data-i18n="lobby.jokerModes.differential.label">차등형</button>
+                <button id="btn-joker-classic" type="button" data-i18n="lobby.jokerModes.classic.label">정통형</button>
+                <button id="btn-joker-devil" type="button" data-i18n="lobby.jokerModes.devil.label">데빌 😈</button>
               </div>
             </div>
             <div id="joker-desc" class="setting-desc">
@@ -326,7 +328,7 @@
             </div>
 
             <div class="setting-row">
-              <span class="setting-label">턴 제한 시간</span>
+              <span class="setting-label" data-i18n="lobby.turnTimerLabel">턴 제한 시간</span>
               <div class="segmented">
                 <button id="btn-timer-15" type="button">15초</button>
                 <button id="btn-timer-20" type="button" class="active">20초</button>
@@ -336,13 +338,13 @@
 
           <div class="lobby-footer">
             <div class="lobby-row-btns lobby-row-3">
-              <button id="btn-add-bot" type="button" class="btn btn-secondary">
+              <button id="btn-add-bot" type="button" class="btn btn-secondary" data-i18n="lobby.btnAddBot">
                 + AI 추가
               </button>
-              <button id="btn-shuffle-seats" type="button" class="btn btn-secondary" disabled>
+              <button id="btn-shuffle-seats" type="button" class="btn btn-secondary" disabled data-i18n="lobby.btnShuffleSeats">
                 🔀 자리바꾸기
               </button>
-              <button id="btn-copy-invite" type="button" class="btn btn-secondary">
+              <button id="btn-copy-invite" type="button" class="btn btn-secondary" data-i18n="lobby.btnCopyInvite">
                 링크 복사
               </button>
             </div>
@@ -378,7 +380,7 @@
       <div id="winner-overlay" class="overlay hidden">
         <div class="panel" style="text-align: center">
           <div class="winner-crest">🏆</div>
-          <div class="panel-subtitle">FINAL SURVIVOR</div>
+          <div class="panel-subtitle" data-i18n="winner.subtitle">FINAL SURVIVOR</div>
           <div id="winner-name" class="winner-name">우승자</div>
           <p id="winner-sub" style="font-size: 0.86rem; color: var(--ink-muted); margin: 0 0 18px">
             최후의 생존자가 결정되었습니다!
@@ -393,24 +395,25 @@
       <div id="nickname-modal" class="overlay hidden">
         <div class="panel" style="max-width: 360px">
           <div class="panel-header">
-            <div class="panel-subtitle">PLAYER PROFILE</div>
-            <h2 class="panel-title">닉네임 변경</h2>
+            <div class="panel-subtitle" data-i18n="nicknameModal.subtitle">PLAYER PROFILE</div>
+            <h2 class="panel-title" data-i18n="nicknameModal.title">닉네임 변경</h2>
           </div>
           <div class="form-field">
-            <label for="input-edit-name">새 닉네임 (최대 18자 · 다음 접속에도 자동 유지)</label>
+            <label for="input-edit-name" data-i18n="nicknameModal.label">새 닉네임 (최대 18자 · 다음 접속에도 자동 유지)</label>
             <input
               id="input-edit-name"
               type="text"
               class="text-input"
               maxlength="18"
               placeholder="사용할 닉네임 입력"
+              data-i18n-placeholder="nicknameModal.placeholder"
             />
           </div>
           <div class="gate-actions">
-            <button id="btn-cancel-name" type="button" class="btn btn-secondary">
+            <button id="btn-cancel-name" type="button" class="btn btn-secondary" data-i18n="nicknameModal.btnCancel">
               취소
             </button>
-            <button id="btn-save-name" type="button" class="btn btn-primary">
+            <button id="btn-save-name" type="button" class="btn btn-primary" data-i18n="nicknameModal.btnSave">
               저장
             </button>
           </div>
@@ -421,10 +424,10 @@
       <div id="rules-modal" class="overlay hidden">
         <div class="panel">
           <div class="panel-header">
-            <div class="panel-subtitle">GAME RULES</div>
-            <h2 class="panel-title">거짓말 카드 규칙</h2>
+            <div class="panel-subtitle" data-i18n="rulesModal.subtitle">GAME RULES</div>
+            <h2 class="panel-title" data-i18n="rulesModal.title">거짓말 카드 규칙</h2>
           </div>
-          <ul class="rules-list">
+          <ul id="rules-list" class="rules-list">
             <li>
               <strong>22장 고정 덱</strong>: K, Q, J, A, 2 각 4장(20장) + 흑백 조커 1장 + 컬러 조커 1장. 매 라운드 생존자에게 5장씩 비공개 배분합니다.
             </li>
@@ -452,6 +455,7 @@
             type="button"
             class="btn btn-primary"
             style="width: 100%; margin-top: 12px"
+            data-i18n="rulesModal.btnConfirm"
           >
             확인
           </button>
@@ -462,12 +466,12 @@
       <div id="terminated-overlay" class="overlay terminated-overlay hidden">
         <div class="panel" style="max-width: 360px; text-align: center">
           <div style="font-size: 2.3rem; margin-bottom: 8px">🔌</div>
-          <div class="panel-subtitle">SESSION CLOSED</div>
-          <h2 class="panel-title" style="margin-bottom: 10px">연결이 폐기되었습니다</h2>
-          <p id="terminated-reason" class="terminated-reason">
+          <div class="panel-subtitle" data-i18n="terminated.subtitle">SESSION CLOSED</div>
+          <h2 class="panel-title" style="margin-bottom: 10px" data-i18n="terminated.title">연결이 폐기되었습니다</h2>
+          <p id="terminated-reason" class="terminated-reason" data-i18n="terminated.defaultReason">
             다른 창 또는 기기에서 새로 접속하여 이전 연결이 자동으로 종료되었습니다.
           </p>
-          <p class="terminated-hint">이 창은 더 이상 복구되지 않습니다. 창을 닫아 주세요.</p>
+          <p class="terminated-hint" data-i18n="terminated.hint">이 창은 더 이상 복구되지 않습니다. 창을 닫아 주세요.</p>
         </div>
       </div>
     </div>

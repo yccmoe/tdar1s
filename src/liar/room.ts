@@ -20,6 +20,7 @@ import {
   startGame,
   updateRoomSettings,
 } from "./engine";
+import { STRINGS } from "./strings";
 import type { ClientMessage, GameRoomState, ServerMessage } from "./types";
 
 interface SocketAttachment {
@@ -37,6 +38,8 @@ interface ActiveSessionMeta {
 
 const STORAGE_KEY = "liar_room_state_v1";
 const SESSIONS_KEY = "liar_active_sessions_v1";
+/** Grace window before purging an empty or bot-only room (allows F5 refresh / brief drop) */
+export const EMPTY_ROOM_GRACE_MS = 15_000;
 
 export class LiarGameRoom extends DurableObject {
   private stateCache: GameRoomState | null = null;
@@ -69,6 +72,21 @@ export class LiarGameRoom extends DurableObject {
     return fresh;
   }
 
+  private hasConnectedHuman(excludeWs?: WebSocket): boolean {
+    return this.ctx.getWebSockets().some((ws) => {
+      if (ws === excludeWs) return false;
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      return Boolean(att?.playerId);
+    });
+  }
+
+  private async purgeRoom(): Promise<void> {
+    this.stateCache = null;
+    this.sessionsCache = null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
   private async persistAndSync(state: GameRoomState, now: number): Promise<void> {
     this.stateCache = state;
     await this.ctx.storage.put(STORAGE_KEY, state);
@@ -77,6 +95,12 @@ export class LiarGameRoom extends DurableObject {
   }
 
   private async scheduleNextAlarm(state: GameRoomState): Promise<void> {
+    // When 0 humans are connected, pause bot turns and only wait for the purge deadline
+    if (state.emptyRoomDeadline !== null && state.emptyRoomDeadline !== undefined) {
+      await this.ctx.storage.setAlarm(state.emptyRoomDeadline);
+      return;
+    }
+
     const candidates: number[] = [];
 
     if (state.phaseDeadline !== null) candidates.push(state.phaseDeadline);
@@ -141,21 +165,31 @@ export class LiarGameRoom extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
-    // Optional lightweight room info endpoint
+    // Optional lightweight room info endpoint (does NOT create storage for non-existent rooms)
     if (request.headers.get("Upgrade") !== "websocket") {
       const roomId = url.searchParams.get("room") ?? "ROOM";
-      const state = await this.loadState(roomId);
+      const stored = this.stateCache ?? (await this.ctx.storage.get<GameRoomState>(STORAGE_KEY));
+      if (!stored) {
+        return Response.json({
+          roomId,
+          phase: "lobby",
+          playerCount: 0,
+          jokerMode: "differential",
+          active: false,
+        });
+      }
       return Response.json({
-        roomId: state.roomId,
-        phase: state.phase,
-        playerCount: state.players.length,
-        jokerMode: state.settings.jokerMode,
+        roomId: stored.roomId,
+        phase: stored.phase,
+        playerCount: stored.players.length,
+        jokerMode: stored.settings.jokerMode,
+        active: true,
       });
     }
 
     const roomId = url.searchParams.get("room") ?? "ROOM";
     const playerId = url.searchParams.get("playerId") ?? "";
-    const playerName = url.searchParams.get("playerName") ?? "용사";
+    const playerName = url.searchParams.get("playerName") ?? STRINGS.table.defaultName;
     const tabId = (url.searchParams.get("tabId") ?? "").slice(0, 64) || crypto.randomUUID();
     const rawTabTs = Number(url.searchParams.get("tabTs") ?? "0");
     const now = Date.now();
@@ -178,13 +212,12 @@ export class LiarGameRoom extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      this.kickSocket(
-        server,
-        4001,
-        "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다."
-      );
+      this.kickSocket(server, 4001, STRINGS.terminated.staleReason);
       return new Response(null, { status: 101, webSocket: client });
     }
+
+    // A human is connecting -> cancel any pending empty-room purge!
+    state.emptyRoomDeadline = null;
 
     // Record this tab as the latest authoritative session for playerId
     sessions[playerId] = { tabId, createdAt: tabTs };
@@ -194,11 +227,7 @@ export class LiarGameRoom extends DurableObject {
     for (const existingWs of this.ctx.getWebSockets()) {
       const att = existingWs.deserializeAttachment() as SocketAttachment | null;
       if (att?.playerId === playerId) {
-        this.kickSocket(
-          existingWs,
-          4000,
-          "다른 창 또는 기기에서 새로 접속하여 이 연결이 폐기되었습니다."
-        );
+        this.kickSocket(existingWs, 4000, STRINGS.terminated.serverKickReason);
       }
     }
 
@@ -217,8 +246,8 @@ export class LiarGameRoom extends DurableObject {
 
     const joinRes = joinPlayer(state, playerId, playerName, now);
     if (!joinRes.ok) {
-      // Allow late-comer to view error and close gracefully (or spectate if desired)
-      this.sendError(server, joinRes.error ?? "입장할 수 없습니다.");
+      // Allow late-comer to view error and current state
+      this.sendError(server, joinRes.error ?? STRINGS.errors.cannotJoin);
       const snap: ServerMessage = {
         type: "state",
         state: serializeRoomForPlayer(state, playerId, now),
@@ -242,7 +271,7 @@ export class LiarGameRoom extends DurableObject {
     try {
       msg = JSON.parse(rawMessage) as ClientMessage;
     } catch {
-      this.sendError(ws, "잘못된 메시지 형식입니다.");
+      this.sendError(ws, STRINGS.errors.invalidMessage);
       return;
     }
 
@@ -259,16 +288,13 @@ export class LiarGameRoom extends DurableObject {
     const sessions = await this.loadSessions();
     const active = sessions[att.playerId];
     if (active && active.tabId !== att.tabId) {
-      this.kickSocket(
-        ws,
-        4001,
-        "다른 창에서 새로 접속하여 이 연결이 폐기되었습니다."
-      );
+      this.kickSocket(ws, 4001, STRINGS.terminated.serverKickReason);
       return;
     }
 
     const now = Date.now();
     const state = await this.loadState(att.roomId);
+    state.emptyRoomDeadline = null;
 
     if (msg.type === "select_preview") {
       const res = setSelectionPreview(state, att.playerId, msg.count);
@@ -279,7 +305,10 @@ export class LiarGameRoom extends DurableObject {
       return;
     }
 
-    let result: { ok: boolean; error?: string } = { ok: false, error: "알 수 없는 명령입니다." };
+    let result: { ok: boolean; error?: string } = {
+      ok: false,
+      error: STRINGS.errors.unknownCommand,
+    };
 
     switch (msg.type) {
       case "update_settings":
@@ -322,8 +351,32 @@ export class LiarGameRoom extends DurableObject {
     }
 
     if (!result.ok) {
-      this.sendError(ws, result.error ?? "요청을 처리할 수 없습니다.");
+      this.sendError(ws, result.error ?? STRINGS.errors.cannotProcess);
       return;
+    }
+
+    await this.persistAndSync(state, now);
+  }
+
+  private async handleDisconnect(ws: WebSocket, att: SocketAttachment | null): Promise<void> {
+    if (!att?.playerId) return;
+
+    // If the user already reconnected on another socket, do not mark them disconnected
+    const stillHasSocket = this.ctx.getWebSockets().some((other) => {
+      if (other === ws) return false;
+      const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+      return otherAtt?.playerId === att.playerId;
+    });
+    if (stillHasSocket) return;
+
+    const now = Date.now();
+    const state = await this.loadState(att.roomId);
+    markPlayerDisconnected(state, att.playerId, now);
+
+    // If zero human WebSockets remain connected (empty room or bots-only room),
+    // pause bots and schedule automatic full room purge after grace window.
+    if (!this.hasConnectedHuman(ws)) {
+      state.emptyRoomDeadline = now + EMPTY_ROOM_GRACE_MS;
     }
 
     await this.persistAndSync(state, now);
@@ -348,20 +401,7 @@ export class LiarGameRoom extends DurableObject {
       // Ignore if already closed
     }
 
-    if (!att?.playerId) return;
-
-    // If the user already reconnected on another socket, do not mark them disconnected
-    const stillHasSocket = this.ctx.getWebSockets().some((other) => {
-      if (other === ws) return false;
-      const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
-      return otherAtt?.playerId === att.playerId;
-    });
-    if (stillHasSocket) return;
-
-    const now = Date.now();
-    const state = await this.loadState(att.roomId);
-    markPlayerDisconnected(state, att.playerId, now);
-    await this.persistAndSync(state, now);
+    await this.handleDisconnect(ws, att);
   }
 
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
@@ -371,29 +411,47 @@ export class LiarGameRoom extends DurableObject {
     } catch {
       // Ignore
     }
-    if (!att?.playerId) return;
-
-    const stillHasSocket = this.ctx.getWebSockets().some((other) => {
-      if (other === ws) return false;
-      const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
-      return otherAtt?.playerId === att.playerId;
-    });
-    if (stillHasSocket) return;
-
-    const now = Date.now();
-    const state = await this.loadState(att.roomId);
-    markPlayerDisconnected(state, att.playerId, now);
-    await this.persistAndSync(state, now);
+    await this.handleDisconnect(ws, att);
   }
 
   async alarm(): Promise<void> {
     const now = Date.now();
-    const state = await this.loadState();
+    const stored = this.stateCache ?? (await this.ctx.storage.get<GameRoomState>(STORAGE_KEY));
+    if (!stored) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    const state = stored;
+    this.stateCache = state;
+
+    // Empty / bot-only room guard: never waste alarms playing bot-only matches with 0 humans watching!
+    if (!this.hasConnectedHuman()) {
+      if (state.emptyRoomDeadline === null || state.emptyRoomDeadline === undefined) {
+        state.emptyRoomDeadline = now + EMPTY_ROOM_GRACE_MS;
+        await this.ctx.storage.put(STORAGE_KEY, state);
+        await this.ctx.storage.setAlarm(state.emptyRoomDeadline);
+        return;
+      }
+      if (state.emptyRoomDeadline <= now) {
+        await this.purgeRoom();
+        return;
+      }
+      await this.ctx.storage.setAlarm(state.emptyRoomDeadline);
+      return;
+    }
+
+    // At least 1 human is connected (playing or spectating) -> ensure purge is cleared
+    if (state.emptyRoomDeadline !== null && state.emptyRoomDeadline !== undefined) {
+      state.emptyRoomDeadline = null;
+    }
+
     let changed = false;
 
     // 1. Disconnect grace period expirations
     const expiredDisconnects = state.players
-      .filter((p) => p.alive && !p.connected && p.disconnectDeadline !== null && p.disconnectDeadline <= now)
+      .filter(
+        (p) => p.alive && !p.connected && p.disconnectDeadline !== null && p.disconnectDeadline <= now
+      )
       .map((p) => p.id);
 
     for (const pid of expiredDisconnects) {
@@ -402,13 +460,21 @@ export class LiarGameRoom extends DurableObject {
     }
 
     // 2. Round intro completion -> playing
-    if (state.phase === "round_intro" && state.phaseDeadline !== null && state.phaseDeadline <= now) {
+    if (
+      state.phase === "round_intro" &&
+      state.phaseDeadline !== null &&
+      state.phaseDeadline <= now
+    ) {
       finishRoundIntro(state, now);
       changed = true;
     }
 
     // 3. Resolution animation completion -> next round or finished
-    if (state.phase === "resolving" && state.phaseDeadline !== null && state.phaseDeadline <= now) {
+    if (
+      state.phase === "resolving" &&
+      state.phaseDeadline !== null &&
+      state.phaseDeadline <= now
+    ) {
       advanceAfterResolution(state, now);
       changed = true;
     }
@@ -430,13 +496,17 @@ export class LiarGameRoom extends DurableObject {
           if (decision.action === "doubt") {
             state.pendingBotCardIds = null;
             declareDoubt(state, turnPlayer.id, now);
+            changed = true;
           } else {
-            // Telegraph card selection count for ~850ms so everyone sees the big cards bob!
+            // Telegraph card selection count for ~850ms without an extra SQLite write!
             setSelectionPreview(state, turnPlayer.id, decision.cardIds.length);
             state.pendingBotCardIds = decision.cardIds;
             state.botActionAt = now + 850;
+            this.stateCache = state;
+            await this.scheduleNextAlarm(state);
+            this.broadcastState(state, now);
+            return;
           }
-          changed = true;
         }
       } else if (state.turnDeadline !== null && state.turnDeadline <= now) {
         state.pendingBotCardIds = null;

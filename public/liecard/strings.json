@@ -1,0 +1,251 @@
+{
+  "_comment": "거짓말 카드 (Liar's Card) 인게임 전체 문자열 파일입니다. {name}, {count}, {rank} 같은 중괄호 치환자만 유지하고 문구를 자유롭게 다듬으세요!",
+  "meta": {
+    "pageTitle": "거짓말 카드 — Liar's Card | AR-1S",
+    "brandTitle": "LIAR'S CARD",
+    "roomChipPrefix": "방"
+  },
+  "bots": {
+    "names": ["아리스", "모모이", "미도리", "유즈"],
+    "prefix": "🤖 ",
+    "fallbackPrefix": "🤖 AI-"
+  },
+  "telegram": {
+    "inviteTitle": "🃏 <b>거짓말 카드 (Liar's Card)</b>",
+    "inviteDivider": "━━━━━━━━━━━━━━━━━━",
+    "roomCodeLine": "• 방 코드: <code>{roomId}</code>",
+    "inviteUrlLine": "• 초대 주소: <code>{gameUrl}</code>",
+    "playersLine": "• 인원: 2~4인 (로비에서 AI 봇 추가 가능)",
+    "rulesLine": "• 규칙: 22장 고정 덱 · 6연발 리볼버 서바이벌",
+    "groupFooter": "\n아래 버튼을 눌러 같은 테이블에 착석하세요!",
+    "privateFooter": "\n아래 버튼을 눌러 입장하거나, 초대 주소를 친구에게 공유하세요!",
+    "btnMiniApp": "🃏 테이블 입장하기 (Mini App)",
+    "btnEnter": "🃏 거짓말 카드 입장하기"
+  },
+  "gate": {
+    "subtitle": "AR-1S SALON",
+    "title": "거짓말 카드",
+    "nameLabel": "닉네임 (자동 저장됨)",
+    "namePlaceholder": "테이블에서 사용할 이름",
+    "roomLabel": "방 코드 (참가 시 입력)",
+    "roomPlaceholder": "예: A7K9P2",
+    "btnCreate": "새 방 만들기",
+    "btnJoin": "코드로 입장"
+  },
+  "lobby": {
+    "title": "테이블 대기실",
+    "myNicknameLabel": "내 닉네임",
+    "btnEditNickname": "✎ 변경",
+    "emptySeat": "{seat}번 빈 좌석 (친구 초대 또는 AI 추가)",
+    "hostTag": "방장",
+    "selfTag": "나",
+    "btnRemoveBot": "제거",
+    "jokerModeLabel": "조커 모드",
+    "turnTimerLabel": "턴 제한 시간",
+    "timerOption": "{sec}초",
+    "btnAddBot": "+ AI 추가",
+    "btnShuffleSeats": "🔀 자리바꾸기",
+    "btnCopyInvite": "링크 복사",
+    "btnStart": "게임 시작 ({count}인)",
+    "btnNeedMinPlayers": "최소 2명 이상 필요합니다",
+    "btnWaitingHost": "방장이 게임을 시작하길 기다리는 중...",
+    "jokerModes": {
+      "differential": {
+        "label": "차등형",
+        "badge": "조커: 차등형",
+        "desc": "차등형: 흑백 조커는 1장만 참, 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정합니다.",
+        "notice": "조커 규칙: 차등형 (컬러 조커 포함 시 전체 참)"
+      },
+      "classic": {
+        "label": "정통형",
+        "badge": "조커: 정통형",
+        "desc": "정통형: 흑백 조커와 컬러 조커 모두 자기 자신 1장만 참으로 인정합니다.",
+        "notice": "조커 규칙: 정통형 (모든 조커 1장만 참)"
+      },
+      "devil": {
+        "label": "데빌 😈",
+        "badge": "😈 데빌 모드",
+        "desc": "😈 데빌 모드: 컬러 조커가 '악마 카드'가 되어 공개 시 무조건 참이며, 제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!",
+        "notice": "😈 데빌 모드: 컬러 조커가 악마 카드! 공개 시 무조건 참 + 제출자 외 전원 방아쇠 사격!"
+      }
+    }
+  },
+  "cards": {
+    "jokerBwTag": "흑백 조커",
+    "jokerColorTag": "컬러 조커",
+    "devilTag": "악마 카드"
+  },
+  "table": {
+    "targetLabel": "목표",
+    "defaultName": "용사",
+    "spectatorName": "관전자",
+    "revolverArmedCta": "거짓말! · 리볼버 클릭",
+    "btnSubmitEmpty": "카드 제출 (1~{max}장)",
+    "btnSubmitSelected": "{rank} {count}장 제출",
+    "pileClaim": "{name} <strong>+{count}</strong>",
+    "status": {
+      "waiting": "대기",
+      "alive": "생존",
+      "myTurn": "내 차례!",
+      "escaped": "안전 탈출",
+      "escapedSelf": "이번 라운드 안전 탈출!",
+      "dead": "탈락·관전",
+      "deadSelf": "탈락 · 관전 모드",
+      "spectator": "관전",
+      "dc": "재접속 대기"
+    },
+    "spotlight": {
+      "dead": "탈락",
+      "escaped": "안전 탈출",
+      "readying": "{count}장 고르는 중...",
+      "activeTurn": "차례 진행 중",
+      "waiting": "대기 중"
+    },
+    "handEmpty": {
+      "dead": "💀 탈락하여 관전 모드로 전환되었습니다.",
+      "escaped": "✨ 손패를 모두 털어 이번 라운드에서 안전 탈출했습니다!",
+      "lobby": "게임 시작을 기다리는 중...",
+      "empty": "남은 손패가 없습니다."
+    }
+  },
+  "notices": {
+    "joined": "{name} 님이 테이블에 착석했습니다.",
+    "leftLobby": "{name} 님이 대기실을 나갔습니다.",
+    "renamed": "{prevName} → {newName}(으)로 닉네임을 변경했습니다.",
+    "botAdded": "{name} 봇이 참가했습니다.",
+    "botRemoved": "{name} 봇이 퇴장했습니다.",
+    "seatsShuffled": "🔀 테이블 좌석을 무작위로 섞었습니다!",
+    "returnedToLobby": "대기실로 돌아왔습니다. 새 게임을 준비하세요!",
+    "roundStart": "라운드 {round} — 이번 판 목표는 [ {rank} ] 입니다!",
+    "played": "{name} 님이 {rank} {count}장을 내려놓았습니다.",
+    "autoPlayed": "⏱️ 시간 초과! {name} 님이 카드 1장을 자동 제출했습니다.",
+    "doubtDeclared": "{prefix}{challenger} 님이 {accused} 님의 카드를 검증합니다.",
+    "doubtPrefixNormal": "🚨 거짓말 선언! ",
+    "doubtPrefixForced": "⚡ 강제 검증 발동! ",
+    "doubtPrefixDevil": "😈 악마 발동! ",
+    "disconnected": "📡 {name} 님의 연결이 끊겼습니다. ({sec}초 내 재접속 대기)",
+    "dcEliminated": "💀 {name} 님이 미접속으로 탈락했습니다.",
+    "dcRoundVoided": "⚠️ {name} 님이 이탈하여 탈락 처리되었습니다. 라운드를 무효화하고 새 라운드를 시작합니다!",
+    "dcWinner": "🏆 {name} 님의 이탈로 {winner} 님이 우승했습니다!",
+    "dcEnded": "{name} 님이 이탈하여 게임이 종료되었습니다.",
+    "winner": "🏆 {name} 님이 최후의 생존자로 우승했습니다!"
+  },
+  "resolution": {
+    "kickerDoubt": "🚨 거짓말 선언 (DOUBT)",
+    "kickerForced": "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)",
+    "headline": "{challenger} → {accused} 의 카드 검증 (목표: {rank})",
+    "stampTruth": "참 · TRUTH",
+    "stampLie": "거짓 · LIE!",
+    "stampDevil": "😈 악마 발동 · DEVIL!",
+    "subTruthNormal": "모두 유효한 카드! 의심한 {shooter} 님이 방아쇠를 당깁니다.",
+    "subTruthColorJoker": "🎭 컬러 조커 효과로 전체 참! {shooter} 님이 방아쇠를 당깁니다.",
+    "subLie": "거짓말 적발! 카드를 낸 {shooter} 님이 방아쇠를 당깁니다.",
+    "subDevil": "무조건 참! {accused} 외 생존자 전원({count}명)이 방아쇠를 당깁니다!",
+    "shotAiming": "{step}{shooter} 님이 리볼버를 겨눕니다...",
+    "shotOdds": "격발 확률 1/{denom}",
+    "shotBang": "{step}💥 빵! {shooter} 님 탈락!",
+    "shotBangDetail": "실탄 격발 ({fired}/6번 약실)",
+    "shotClick": "{step}딸깍... {shooter} 님 생존!",
+    "shotClickDetail": "빈 약실 · 다음 격발 확률 1/{prevDenom} → 1/{nextDenom}"
+  },
+  "winner": {
+    "subtitle": "FINAL SURVIVOR",
+    "fallbackName": "무승부",
+    "summary": "총 {rounds}라운드의 심리전 끝에 최후의 생존자가 되었습니다!",
+    "emptySummary": "게임이 종료되었습니다.",
+    "btnRematchHost": "대기실로 돌아가기",
+    "btnRematchGuest": "방장이 새 게임을 준비 중..."
+  },
+  "nicknameModal": {
+    "subtitle": "PLAYER PROFILE",
+    "title": "닉네임 변경",
+    "label": "새 닉네임 (최대 18자 · 다음 접속에도 자동 유지)",
+    "placeholder": "사용할 닉네임 입력",
+    "btnCancel": "취소",
+    "btnSave": "저장",
+    "savedToast": "닉네임이 '{name}'(으)로 저장되었습니다."
+  },
+  "rulesModal": {
+    "subtitle": "GAME RULES",
+    "title": "거짓말 카드 규칙",
+    "btnConfirm": "확인",
+    "items": [
+      {
+        "title": "22장 고정 덱",
+        "body": "K, Q, J, A, 2 각 4장(20장) + 흑백 조커 1장 + 컬러 조커 1장. 매 라운드 생존자에게 5장씩 비공개 배분합니다."
+      },
+      {
+        "title": "바닥 목표 숫자",
+        "body": "매 라운드 {K, Q, J, A, 2} 중 1종이 중앙 표지판에 공개되며, 22장 덱에서 차감되지 않습니다."
+      },
+      {
+        "title": "턴 행동",
+        "body": "빈 테이블에선 1~3장 제출만 가능. 이전 제출이 있으면 <strong>1~3장 추가 제출</strong> 또는 <strong>테이블 위 리볼버를 클릭해 거짓말 선언</strong> 중 선택합니다."
+      },
+      {
+        "title": "조커 모드",
+        "body": "<em>차등형</em>은 컬러 조커 포함 시 함께 낸 일반 카드까지 전부 참(흑백 조커는 1장만 참). <em>정통형</em>은 두 조커 모두 1장만 참. <em>데빌 😈</em>은 컬러 조커가 <strong>악마 카드</strong>가 되어, 공개 시 무조건 참이며 <strong>제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!</strong>"
+      },
+      {
+        "title": "강제 검증",
+        "body": "손패를 쥔 진행 중 플레이어가 2명 남았을 때 1명이 마지막 카드를 내면, 남은 1명이 자동으로 거짓말을 검증합니다."
+      },
+      {
+        "title": "6연발 리볼버",
+        "body": "거짓이면 제출자가, 참이면 의심자가 자가 사격합니다. 탄창(1/6 → 1/1)은 게임이 끝날 때까지 유지됩니다!"
+      }
+    ]
+  },
+  "terminated": {
+    "subtitle": "SESSION CLOSED",
+    "title": "연결이 폐기되었습니다",
+    "defaultReason": "다른 창 또는 기기에서 새로 접속하여 이전 연결이 자동으로 종료되었습니다.",
+    "sameDeviceReason": "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다.",
+    "staleReason": "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다.",
+    "serverKickReason": "다른 창 또는 기기에서 새로 접속하여 이 연결이 폐기되었습니다.",
+    "hint": "이 창은 더 이상 복구되지 않습니다. 창을 닫아 주세요."
+  },
+  "toasts": {
+    "maxCards": "최대 {max}장까지 선택할 수 있습니다.",
+    "emptyNickname": "닉네임을 1글자 이상 입력해 주세요.",
+    "reconnecting": "서버 연결을 복구 중입니다...",
+    "createRoomFailed": "방을 생성하지 못했습니다.",
+    "roomCodeTooShort": "방 코드를 3자리 이상 입력해 주세요.",
+    "inviteCopied": "초대 링크 복사 완료! ({url})",
+    "inviteFallback": "방 코드: {roomId}"
+  },
+  "errors": {
+    "gameInProgress": "이미 진행 중인 게임입니다.",
+    "roomFull": "방이 가득 찼습니다 (최대 {max}명).",
+    "emptyNickname": "닉네임을 1글자 이상 입력해 주세요.",
+    "playerNotFound": "플레이어를 찾을 수 없습니다.",
+    "addBotLobbyOnly": "대기실에서만 AI를 추가할 수 있습니다.",
+    "addBotHostOnly": "방장만 AI를 추가할 수 있습니다.",
+    "maxPlayersReached": "최대 {max}명까지 참가할 수 있습니다.",
+    "removeBotLobbyOnly": "대기실에서만 AI를 제거할 수 있습니다.",
+    "removeBotHostOnly": "방장만 AI를 제거할 수 있습니다.",
+    "botNotFound": "해당 AI를 찾을 수 없습니다.",
+    "shuffleLobbyOnly": "대기실에서만 자리를 바꿀 수 있습니다.",
+    "shuffleHostOnly": "방장만 자리를 바꿀 수 있습니다.",
+    "shuffleMinPlayers": "2명 이상일 때 자리를 섞을 수 있습니다.",
+    "settingsLobbyOnly": "게임 시작 전에만 설정을 변경할 수 있습니다.",
+    "settingsHostOnly": "방장만 규칙을 변경할 수 있습니다.",
+    "startHostOnly": "방장만 게임을 시작할 수 있습니다.",
+    "minPlayers": "최소 {min}명이 필요합니다.",
+    "maxPlayers": "최대 {max}명까지 가능합니다.",
+    "rematchFinishedOnly": "종료된 게임에서만 대기실로 돌아갈 수 있습니다.",
+    "rematchHostOnly": "방장만 새 게임을 준비할 수 있습니다.",
+    "cannotPlayNow": "지금은 카드를 낼 수 없는 상태입니다.",
+    "notYourTurn": "당신의 차례가 아닙니다.",
+    "cannotAct": "행동할 수 없는 플레이어입니다.",
+    "invalidCardCount": "카드는 1장 이상, 최대 {max}장까지 제출할 수 있습니다.",
+    "cardNotOwned": "보유하지 않은 카드가 포함되어 있습니다.",
+    "cannotDoubtNow": "지금은 거짓말을 선언할 수 없습니다.",
+    "cannotDoubtEmpty": "빈 테이블에서는 거짓말을 선언할 수 없습니다.",
+    "cannotDoubtSelf": "본인이 낸 카드는 의심할 수 없습니다.",
+    "invalidMessage": "잘못된 메시지 형식입니다.",
+    "unknownCommand": "알 수 없는 명령입니다.",
+    "cannotJoin": "입장할 수 없습니다.",
+    "cannotProcess": "요청을 처리할 수 없습니다."
+  }
+}

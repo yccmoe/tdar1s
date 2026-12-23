@@ -15,6 +15,7 @@ import {
 } from "./liar/auth";
 import { getSavedNickname, normalizeNickname, saveNickname } from "./liar/profile";
 import { LiarGameRoom } from "./liar/room";
+import { formatString, STRINGS } from "./liar/strings";
 
 export { LiarGameRoom };
 
@@ -44,16 +45,15 @@ function getPlayOrigin(env: Env, fallbackOrigin: string): string {
 }
 
 function buildLiarInviteMessage(roomId: string, gameUrl: string, isGroup: boolean): string {
+  const tg = STRINGS.telegram;
   return [
-    `🃏 <b>거짓말 카드 (Liar's Card)</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `• 방 코드: <code>${roomId}</code>`,
-    `• 초대 주소: <code>${gameUrl}</code>`,
-    `• 인원: 2~4인 (로비에서 AI 봇 추가 가능)`,
-    `• 규칙: 22장 고정 덱 · 6연발 리볼버 서바이벌`,
-    isGroup
-      ? `\n아래 버튼을 눌러 같은 테이블에 착석하세요!`
-      : `\n아래 버튼을 눌러 입장하거나, 초대 주소를 친구에게 공유하세요!`,
+    tg.inviteTitle,
+    tg.inviteDivider,
+    formatString(tg.roomCodeLine, { roomId }),
+    formatString(tg.inviteUrlLine, { gameUrl }),
+    tg.playersLine,
+    tg.rulesLine,
+    isGroup ? tg.groupFooter : tg.privateFooter,
   ].join("\n");
 }
 
@@ -69,14 +69,14 @@ function buildLiarKeyboard(
   if (env.TELEGRAM_MINIAPP_URL) {
     const miniAppBase = env.TELEGRAM_MINIAPP_URL.replace(/\/+$/, "");
     const miniAppUrl = `${miniAppBase}?startapp=${encodeURIComponent(roomId)}`;
-    kb.url("🃏 테이블 입장하기 (Mini App)", miniAppUrl);
+    kb.url(STRINGS.telegram.btnMiniApp, miniAppUrl);
     return kb;
   }
 
   if (chatType === "private") {
-    kb.webApp("🃏 거짓말 카드 입장하기", directWebUrl);
+    kb.webApp(STRINGS.telegram.btnEnter, directWebUrl);
   } else {
-    kb.url("🃏 거짓말 카드 입장하기", directWebUrl);
+    kb.url(STRINGS.telegram.btnEnter, directWebUrl);
   }
   return kb;
 }

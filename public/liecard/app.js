@@ -80,10 +80,76 @@ const btnSaveNameEl = document.getElementById("btn-save-name");
 const btnCancelNameEl = document.getElementById("btn-cancel-name");
 
 const rulesModalEl = document.getElementById("rules-modal");
+const rulesListEl = document.getElementById("rules-list");
 const btnCloseRulesEl = document.getElementById("btn-close-rules");
 const terminatedOverlayEl = document.getElementById("terminated-overlay");
 const terminatedReasonEl = document.getElementById("terminated-reason");
 const errorToastEl = document.getElementById("error-toast");
+
+// Centralized editable strings catalog loaded from /liecard/strings.json
+let stringsCatalog = null;
+
+function getStringRaw(path) {
+  if (!stringsCatalog) return undefined;
+  return path.split(".").reduce((acc, key) => (acc && typeof acc === "object" ? acc[key] : undefined), stringsCatalog);
+}
+
+function t(path, vars = {}, fallback = "") {
+  const raw = getStringRaw(path);
+  const template = typeof raw === "string" ? raw : fallback;
+  if (!template) return "";
+  return template.replace(/\{(\w+)\}/g, (match, key) =>
+    key in vars ? String(vars[key]) : match
+  );
+}
+
+async function loadStrings() {
+  try {
+    const res = await fetch("/liecard/strings.json", { cache: "no-cache" });
+    if (res.ok) {
+      stringsCatalog = await res.json();
+    }
+  } catch {
+    // Keep inline HTML / fallback strings if offline
+  }
+}
+
+function applyStaticStrings() {
+  if (!stringsCatalog) return;
+  const pageTitle = getStringRaw("meta.pageTitle");
+  if (typeof pageTitle === "string" && pageTitle) {
+    document.title = pageTitle;
+  }
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    const val = getStringRaw(key);
+    if (typeof val === "string") {
+      el.textContent = val;
+    }
+  });
+
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-placeholder");
+    const val = getStringRaw(key);
+    if (typeof val === "string") {
+      el.setAttribute("placeholder", val);
+    }
+  });
+
+  if (btnTimer15El) btnTimer15El.textContent = t("lobby.timerOption", { sec: 15 }, "15초");
+  if (btnTimer20El) btnTimer20El.textContent = t("lobby.timerOption", { sec: 20 }, "20초");
+
+  const ruleItems = getStringRaw("rulesModal.items");
+  if (rulesListEl && Array.isArray(ruleItems) && ruleItems.length > 0) {
+    rulesListEl.innerHTML = ruleItems
+      .map(
+        (item) =>
+          `<li><strong>${escapeHtml(item.title || "")}</strong>: ${item.body || ""}</li>`
+      )
+      .join("");
+  }
+}
 
 // Unique per-tab identity & monotonic timestamp for permanent old-tab disposal
 const TAB_ID =
@@ -219,19 +285,19 @@ function renderCardElement(
     rankText = "J";
     suitText = "☾";
     centerPip = "🃏";
-    jokerTag = "흑백 조커";
+    jokerTag = t("cards.jokerBwTag", {}, "흑백 조커");
   } else if (activeMode === "devil") {
     el.classList.add("kind-devil");
     rankText = "D";
     suitText = "😈";
     centerPip = "😈";
-    jokerTag = "악마 카드";
+    jokerTag = t("cards.devilTag", {}, "악마 카드");
   } else {
     el.classList.add("kind-joker-color");
     rankText = "J";
     suitText = "★";
     centerPip = "🎭";
-    jokerTag = "컬러 조커";
+    jokerTag = t("cards.jokerColorTag", {}, "컬러 조커");
   }
 
   if (selectedIndex >= 0) el.classList.add("selected");
@@ -244,7 +310,7 @@ function renderCardElement(
     </div>
     <div class="card-center-art">
       <span class="card-center-pip">${centerPip}</span>
-      ${jokerTag ? `<span class="card-joker-tag">${jokerTag}</span>` : ""}
+      ${jokerTag ? `<span class="card-joker-tag">${escapeHtml(jokerTag)}</span>` : ""}
     </div>
     <div class="card-corner bottom">
       <span class="card-rank">${rankText}</span>
@@ -271,7 +337,7 @@ function toggleSelectCard(cardId) {
     selectedCardIds.splice(idx, 1);
   } else {
     if (selectedCardIds.length >= maxAllowed) {
-      showToast(`최대 ${maxAllowed}장까지 선택할 수 있습니다.`);
+      showToast(t("toasts.maxCards", { max: maxAllowed }, `최대 ${maxAllowed}장까지 선택할 수 있습니다.`));
       return;
     }
     selectedCardIds.push(cardId);
@@ -304,7 +370,7 @@ async function fetchSavedProfile() {
 async function persistNickname(rawName, { broadcastRename = true } = {}) {
   const cleanName = (rawName || "").trim().replace(/\s+/g, " ").slice(0, 18);
   if (!cleanName) {
-    showToast("닉네임을 1글자 이상 입력해 주세요.");
+    showToast(t("toasts.emptyNickname", {}, "닉네임을 1글자 이상 입력해 주세요."));
     return null;
   }
 
@@ -407,7 +473,13 @@ if (tabChannel) {
       roomId &&
       data.roomId === roomId
     ) {
-      terminateSession("같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다.");
+      terminateSession(
+        t(
+          "terminated.sameDeviceReason",
+          {},
+          "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다."
+        )
+      );
     }
   });
 }
@@ -415,23 +487,33 @@ if (tabChannel) {
 window.addEventListener("storage", (event) => {
   if (!roomId) return;
   if (event.key === activeTabKey(roomId) && event.newValue && event.newValue !== TAB_ID) {
-    terminateSession("같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다.");
+    terminateSession(
+      t(
+        "terminated.sameDeviceReason",
+        {},
+        "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다."
+      )
+    );
   }
 });
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && isTabSuperseded()) {
-    terminateSession("다른 창에서 새로 접속하여 이전 연결이 자동으로 폐기되었습니다.");
+    terminateSession(
+      t("terminated.staleReason", {}, "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다.")
+    );
   }
 });
 
 function sendMsg(payload) {
   if (sessionTerminated || isTabSuperseded()) {
-    terminateSession("다른 창에서 새로 접속하여 이 연결이 자동으로 폐기되었습니다.");
+    terminateSession(
+      t("terminated.staleReason", {}, "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다.")
+    );
     return;
   }
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    showToast("서버 연결을 복구 중입니다...");
+    showToast(t("toasts.reconnecting", {}, "서버 연결을 복구 중입니다..."));
     return;
   }
   ws.send(JSON.stringify(payload));
@@ -444,7 +526,10 @@ function connectToRoom(targetRoomId, playerName) {
   claimActiveTab(nextRoom);
   roomId = nextRoom;
 
-  const cleanName = (playerName || currentNickname || getSavedName() || "용사").trim().slice(0, 18);
+  const defaultName = t("table.defaultName", {}, "용사");
+  const cleanName = (playerName || currentNickname || getSavedName() || defaultName)
+    .trim()
+    .slice(0, 18);
   currentNickname = cleanName;
   localStorage.setItem("liar_guest_name", cleanName);
 
@@ -489,7 +574,13 @@ function connectToRoom(targetRoomId, playerName) {
 
   socket.addEventListener("open", () => {
     if (sessionTerminated || isTabSuperseded()) {
-      terminateSession("다른 창에서 새로 접속하여 이 연결이 자동으로 폐기되었습니다.");
+      terminateSession(
+        t(
+          "terminated.staleReason",
+          {},
+          "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다."
+        )
+      );
       return;
     }
     sendMsg({ type: "ping" });
@@ -505,7 +596,14 @@ function connectToRoom(targetRoomId, playerName) {
     }
 
     if (msg.type === "kicked") {
-      terminateSession(msg.reason || "다른 창 또는 기기에서 새로 접속하여 이 연결이 폐기되었습니다.");
+      terminateSession(
+        msg.reason ||
+          t(
+            "terminated.serverKickReason",
+            {},
+            "다른 창 또는 기기에서 새로 접속하여 이 연결이 폐기되었습니다."
+          )
+      );
       return;
     }
 
@@ -528,7 +626,13 @@ function connectToRoom(targetRoomId, playerName) {
   socket.addEventListener("close", (ev) => {
     if (ws !== socket) return;
     if (sessionTerminated || ev.code === 4000 || ev.code === 4001 || isTabSuperseded()) {
-      terminateSession("다른 창 또는 기기에서 새로 접속하여 이전 연결이 자동으로 폐기되었습니다.");
+      terminateSession(
+        t(
+          "terminated.defaultReason",
+          {},
+          "다른 창 또는 기기에서 새로 접속하여 이전 연결이 자동으로 종료되었습니다."
+        )
+      );
       return;
     }
     reconnectTimer = setTimeout(() => {
@@ -640,12 +744,9 @@ function renderTopBar() {
   roomCodeTextEl.textContent = gameState.roomId;
   const mode = gameState.settings.jokerMode;
   modeBadgeEl.classList.toggle("devil", mode === "devil");
-  modeBadgeEl.textContent =
-    mode === "devil"
-      ? "😈 데빌 모드"
-      : mode === "classic"
-        ? "조커: 정통형"
-        : "조커: 차등형";
+  const defaultBadge =
+    mode === "devil" ? "😈 데빌 모드" : mode === "classic" ? "조커: 정통형" : "조커: 차등형";
+  modeBadgeEl.textContent = t(`lobby.jokerModes.${mode}.badge`, {}, defaultBadge);
 }
 
 function renderLobby() {
@@ -658,7 +759,7 @@ function renderLobby() {
 
   const me = getPlayerById(gameState.selfId);
   if (lobbyMyNameEl) {
-    lobbyMyNameEl.textContent = me?.name || currentNickname || "용사";
+    lobbyMyNameEl.textContent = me?.name || currentNickname || t("table.defaultName", {}, "용사");
   }
 
   const isHost = gameState.hostId === gameState.selfId;
@@ -670,7 +771,11 @@ function renderLobby() {
     const row = document.createElement("div");
     if (!p) {
       row.className = "roster-item empty";
-      row.textContent = `${i + 1}번 빈 좌석 (친구 초대 또는 AI 추가)`;
+      row.textContent = t(
+        "lobby.emptySeat",
+        { seat: i + 1 },
+        `${i + 1}번 빈 좌석 (친구 초대 또는 AI 추가)`
+      );
     } else {
       row.className = "roster-item";
       const left = document.createElement("div");
@@ -688,13 +793,13 @@ function renderLobby() {
       if (p.id === gameState.hostId) {
         const tag = document.createElement("span");
         tag.className = "host-tag";
-        tag.textContent = "방장";
+        tag.textContent = t("lobby.hostTag", {}, "방장");
         left.appendChild(tag);
       }
       if (p.id === gameState.selfId) {
         const meTag = document.createElement("span");
         meTag.className = "host-tag";
-        meTag.textContent = "나";
+        meTag.textContent = t("lobby.selfTag", {}, "나");
         left.appendChild(meTag);
       }
       row.appendChild(left);
@@ -703,7 +808,7 @@ function renderLobby() {
         const rm = document.createElement("button");
         rm.type = "button";
         rm.className = "bot-remove-btn";
-        rm.textContent = "제거";
+        rm.textContent = t("lobby.btnRemoveBot", {}, "제거");
         rm.addEventListener("click", () => sendMsg({ type: "remove_bot", botId: p.id }));
         row.appendChild(rm);
       }
@@ -720,12 +825,13 @@ function renderLobby() {
   btnJokerClassicEl.disabled = !isHost;
   btnJokerDevilEl.disabled = !isHost;
 
-  jokerDescEl.textContent =
+  const fallbackDesc =
     mode === "devil"
       ? "😈 데빌 모드: 컬러 조커가 '악마 카드'가 되어 공개 시 무조건 참이며, 제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!"
       : mode === "classic"
         ? "정통형: 흑백 조커와 컬러 조커 모두 자기 자신 1장만 참으로 인정합니다."
         : "차등형: 흑백 조커는 1장만 참, 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정합니다.";
+  jokerDescEl.textContent = t(`lobby.jokerModes.${mode}.desc`, {}, fallbackDesc);
 
   const sec = gameState.settings.turnDurationSec;
   btnTimer15El.classList.toggle("active", sec <= 15);
@@ -737,10 +843,10 @@ function renderLobby() {
   btnShuffleSeatsEl.disabled = !isHost || gameState.players.length < 2;
   btnStartGameEl.disabled = !isHost || gameState.players.length < 2;
   btnStartGameEl.textContent = !isHost
-    ? "방장이 게임을 시작하길 기다리는 중..."
+    ? t("lobby.btnWaitingHost", {}, "방장이 게임을 시작하길 기다리는 중...")
     : gameState.players.length < 2
-      ? "최소 2명 이상 필요합니다"
-      : `게임 시작 (${gameState.players.length}인)`;
+      ? t("lobby.btnNeedMinPlayers", {}, "최소 2명 이상 필요합니다")
+      : t("lobby.btnStart", { count: gameState.players.length }, `게임 시작 (${gameState.players.length}인)`);
 }
 
 function getClockwiseOpponents() {
@@ -770,16 +876,16 @@ function renderOpponents() {
     else if (p.roundStatus === "escaped") card.classList.add("is-escaped");
 
     let statusClass = "alive";
-    let statusLabel = "생존";
+    let statusLabel = t("table.status.alive", {}, "생존");
     if (!p.alive) {
       statusClass = "dead";
-      statusLabel = "탈락·관전";
+      statusLabel = t("table.status.dead", {}, "탈락·관전");
     } else if (!p.connected && !p.isBot) {
       statusClass = "dc";
-      statusLabel = "재접속 대기";
+      statusLabel = t("table.status.dc", {}, "재접속 대기");
     } else if (p.roundStatus === "escaped") {
       statusClass = "escaped";
-      statusLabel = "안전 탈출";
+      statusLabel = t("table.status.escaped", {}, "안전 탈출");
     }
 
     const oddsText = p.alive ? `1/${Math.max(1, p.remainingChambers)}` : "💀";
@@ -788,13 +894,13 @@ function renderOpponents() {
     card.innerHTML = `
       <div class="seat-head">
         <span class="seat-name">${escapeHtml(p.name)}</span>
-        <span class="seat-status ${statusClass}">${statusLabel}</span>
+        <span class="seat-status ${statusClass}">${escapeHtml(statusLabel)}</span>
       </div>
       <div class="seat-metrics">
         <div class="mini-hand">
-          <span class="hand-count-text">${p.alive ? `🃏 ${p.handCount}장` : "-"}</span>
+          <span class="hand-count-text">${p.alive ? `🃏 ${p.handCount}` : "-"}</span>
         </div>
-        <div class="revolver-badge ${dangerClass}" title="리볼버 실탄 확률">
+        <div class="revolver-badge ${dangerClass}">
           ${renderCylinderSvg(p.chambersFired, 18)}
           <span class="revolver-odds">${oddsText}</span>
         </div>
@@ -844,14 +950,14 @@ function buildSpotlightSlideEl(player, isActiveTurn) {
   if (!isActiveTurn) slide.classList.add("is-recessed");
 
   const statusText = !player.alive
-    ? "탈락"
+    ? t("table.spotlight.dead", {}, "탈락")
     : player.roundStatus === "escaped"
-      ? "안전 탈출"
+      ? t("table.spotlight.escaped", {}, "안전 탈출")
       : readyCount > 0
-        ? `${readyCount}장 고르는 중...`
+        ? t("table.spotlight.readying", { count: readyCount }, `${readyCount}장 고르는 중...`)
         : isActiveTurn
-          ? "차례 진행 중"
-          : "대기 중";
+          ? t("table.spotlight.activeTurn", {}, "차례 진행 중")
+          : t("table.spotlight.waiting", {}, "대기 중");
 
   // Pick which card indices bob forward (centered symmetrically for visual drama!)
   const bobIndices = new Set();
@@ -874,7 +980,7 @@ function buildSpotlightSlideEl(player, isActiveTurn) {
   slide.innerHTML = `
     <div class="opp-spotlight-meta">
       <span>${escapeHtml(player.name)}</span>
-      <span class="opp-spotlight-pill${readyCount > 0 ? " readying" : ""}">${statusText}</span>
+      <span class="opp-spotlight-pill${readyCount > 0 ? " readying" : ""}">${escapeHtml(statusText)}</span>
     </div>
     <div class="opp-big-fan">${fanHtml}</div>
   `;
@@ -931,7 +1037,9 @@ function renderCenterTable() {
   const notice = gameState.lastNotice;
   if (notice && notice.id !== lastNoticeIdShown) {
     lastNoticeIdShown = notice.id;
-    const isRoutinePlay = notice.tone === "info" && notice.text.includes("내려놓았습니다");
+    const isRoutinePlay =
+      Boolean(notice.routine) ||
+      (notice.tone === "info" && notice.text.includes("내려놓았습니다"));
     if (!isRoutinePlay && gameState.phase !== "lobby") {
       tableNoticeEl.textContent = notice.text;
       tableNoticeEl.className = `table-notice tone-${notice.tone}`;
@@ -990,7 +1098,11 @@ function renderCenterTable() {
     const submitter = gameState.lastPlay ? getPlayerById(gameState.lastPlay.playerId) : null;
     if (submitter && gameState.lastPlay) {
       pileClaimEl.classList.remove("hidden");
-      pileClaimEl.innerHTML = `${escapeHtml(submitter.name)} <strong>+${gameState.lastPlay.count}</strong>`;
+      pileClaimEl.innerHTML = t(
+        "table.pileClaim",
+        { name: escapeHtml(submitter.name), count: gameState.lastPlay.count },
+        `${escapeHtml(submitter.name)} <strong>+${gameState.lastPlay.count}</strong>`
+      );
     } else {
       pileClaimEl.classList.add("hidden");
     }
@@ -1000,9 +1112,9 @@ function renderCenterTable() {
 function renderSelfDock() {
   const me = getPlayerById(gameState.selfId);
   if (!me) {
-    selfNameEl.textContent = "관전자";
+    selfNameEl.textContent = t("table.spectatorName", {}, "관전자");
     selfStatusEl.className = "seat-status dead";
-    selfStatusEl.textContent = "관전";
+    selfStatusEl.textContent = t("table.status.spectator", {}, "관전");
     selfRevolverEl.innerHTML = "";
     renderMyHand();
     renderActionButtons();
@@ -1012,16 +1124,16 @@ function renderSelfDock() {
   selfNameEl.textContent = me.name;
   if (!me.alive) {
     selfStatusEl.className = "seat-status dead";
-    selfStatusEl.textContent = "탈락 · 관전 모드";
+    selfStatusEl.textContent = t("table.status.deadSelf", {}, "탈락 · 관전 모드");
   } else if (me.roundStatus === "escaped") {
     selfStatusEl.className = "seat-status escaped";
-    selfStatusEl.textContent = "이번 라운드 안전 탈출!";
+    selfStatusEl.textContent = t("table.status.escapedSelf", {}, "이번 라운드 안전 탈출!");
   } else if (gameState.phase === "playing" && gameState.turnPlayerId === me.id) {
     selfStatusEl.className = "seat-status alive";
-    selfStatusEl.textContent = "내 차례!";
+    selfStatusEl.textContent = t("table.status.myTurn", {}, "내 차례!");
   } else {
     selfStatusEl.className = "seat-status alive";
-    selfStatusEl.textContent = "생존";
+    selfStatusEl.textContent = t("table.status.alive", {}, "생존");
   }
 
   const oddsText = me.alive ? `1/${Math.max(1, me.remainingChambers)}` : "💀";
@@ -1040,17 +1152,23 @@ function renderMyHand() {
   const me = getPlayerById(gameState.selfId);
 
   if (!me || !me.alive) {
-    myHandEl.innerHTML = `<div class="hand-empty-msg">💀 탈락하여 관전 모드로 전환되었습니다.</div>`;
+    myHandEl.innerHTML = `<div class="hand-empty-msg">${escapeHtml(
+      t("table.handEmpty.dead", {}, "💀 탈락하여 관전 모드로 전환되었습니다.")
+    )}</div>`;
     return;
   }
   if (me.roundStatus === "escaped") {
-    myHandEl.innerHTML = `<div class="hand-empty-msg">✨ 손패를 모두 털어 이번 라운드에서 안전 탈출했습니다!</div>`;
+    myHandEl.innerHTML = `<div class="hand-empty-msg">${escapeHtml(
+      t("table.handEmpty.escaped", {}, "✨ 손패를 모두 털어 이번 라운드에서 안전 탈출했습니다!")
+    )}</div>`;
     return;
   }
   if (gameState.myHand.length === 0) {
-    myHandEl.innerHTML = `<div class="hand-empty-msg">${
-      gameState.phase === "lobby" ? "게임 시작을 기다리는 중..." : "남은 손패가 없습니다."
-    }</div>`;
+    const emptyMsg =
+      gameState.phase === "lobby"
+        ? t("table.handEmpty.lobby", {}, "게임 시작을 기다리는 중...")
+        : t("table.handEmpty.empty", {}, "남은 손패가 없습니다.");
+    myHandEl.innerHTML = `<div class="hand-empty-msg">${escapeHtml(emptyMsg)}</div>`;
     return;
   }
 
@@ -1076,14 +1194,24 @@ function renderActionButtons() {
   btnSubmitEl.disabled = !canPlay;
   btnSubmitEl.textContent =
     selectedCardIds.length > 0
-      ? `${gameState.targetRank ?? ""} ${selectedCardIds.length}장 제출`
-      : `카드 제출 (1~${Math.max(1, maxAllowed)}장)`;
+      ? t(
+          "table.btnSubmitSelected",
+          { rank: gameState.targetRank ?? "", count: selectedCardIds.length },
+          `${gameState.targetRank ?? ""} ${selectedCardIds.length}장 제출`
+        )
+      : t(
+          "table.btnSubmitEmpty",
+          { max: Math.max(1, maxAllowed) },
+          `카드 제출 (1~${Math.max(1, maxAllowed)}장)`
+        );
 
   btnDoubtEl.disabled = !canDoubt;
   btnDoubtEl.classList.toggle("armed", canDoubt);
   if (revolverCtaLabelEl) {
     revolverCtaLabelEl.classList.toggle("hidden", !canDoubt);
-    revolverCtaLabelEl.textContent = canDoubt ? "거짓말! · 리볼버 클릭" : "";
+    revolverCtaLabelEl.textContent = canDoubt
+      ? t("table.revolverArmedCta", {}, "거짓말! · 리볼버 클릭")
+      : "";
   }
 }
 
@@ -1107,9 +1235,17 @@ function startResolutionSequence(res) {
         ];
 
   revealKickerEl.textContent = res.forced
-    ? "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)"
-    : "🚨 거짓말 선언 (DOUBT)";
-  revealHeadlineEl.textContent = `${challenger?.name ?? "플레이어"} → ${accused?.name ?? "플레이어"} 의 카드 검증 (목표: ${res.targetRank})`;
+    ? t("resolution.kickerForced", {}, "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)")
+    : t("resolution.kickerDoubt", {}, "🚨 거짓말 선언 (DOUBT)");
+  revealHeadlineEl.textContent = t(
+    "resolution.headline",
+    {
+      challenger: challenger?.name ?? "플레이어",
+      accused: accused?.name ?? "플레이어",
+      rank: res.targetRank,
+    },
+    `${challenger?.name ?? "플레이어"} → ${accused?.name ?? "플레이어"} 의 카드 검증 (목표: ${res.targetRank})`
+  );
 
   // Reset verdict & shot box
   verdictBannerEl.classList.remove("visible");
@@ -1143,11 +1279,11 @@ function startResolutionSequence(res) {
   sound.playDoubtStinger();
 
   slots.forEach((slot, idx) => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       slot.classList.add("flipped");
       sound.playCardFlip();
     }, 520 + idx * 560);
-    revealTimers.push(t);
+    revealTimers.push(timer);
   });
 
   // Stage 2: Verdict stamp
@@ -1156,17 +1292,36 @@ function startResolutionSequence(res) {
     setTimeout(() => {
       if (res.devilTriggered) {
         verdictStampEl.className = "verdict-stamp devil";
-        verdictStampEl.textContent = "😈 악마 발동 · DEVIL!";
-        verdictSubEl.textContent = `무조건 참! ${accused?.name ?? ""} 외 생존자 전원(${shots.length}명)이 방아쇠를 당깁니다!`;
+        verdictStampEl.textContent = t("resolution.stampDevil", {}, "😈 악마 발동 · DEVIL!");
+        verdictSubEl.textContent = t(
+          "resolution.subDevil",
+          { accused: accused?.name ?? "", count: shots.length },
+          `무조건 참! ${accused?.name ?? ""} 외 생존자 전원(${shots.length}명)이 방아쇠를 당깁니다!`
+        );
       } else {
         const primaryShooter = getPlayerById(shots[0].shooterId);
+        const shooterName = primaryShooter?.name ?? "";
         verdictStampEl.className = `verdict-stamp ${res.isTruth ? "truth" : "lie"}`;
-        verdictStampEl.textContent = res.isTruth ? "참 · TRUTH" : "거짓 · LIE!";
+        verdictStampEl.textContent = res.isTruth
+          ? t("resolution.stampTruth", {}, "참 · TRUTH")
+          : t("resolution.stampLie", {}, "거짓 · LIE!");
         verdictSubEl.textContent = res.isTruth
           ? res.colorJokerTriggered
-            ? `🎭 컬러 조커 효과로 전체 참! ${primaryShooter?.name ?? ""} 님이 방아쇠를 당깁니다.`
-            : `모두 유효한 카드! 의심한 ${primaryShooter?.name ?? ""} 님이 방아쇠를 당깁니다.`
-          : `거짓말 적발! 카드를 낸 ${primaryShooter?.name ?? ""} 님이 방아쇠를 당깁니다.`;
+            ? t(
+                "resolution.subTruthColorJoker",
+                { shooter: shooterName },
+                `🎭 컬러 조커 효과로 전체 참! ${shooterName} 님이 방아쇠를 당깁니다.`
+              )
+            : t(
+                "resolution.subTruthNormal",
+                { shooter: shooterName },
+                `모두 유효한 카드! 의심한 ${shooterName} 님이 방아쇠를 당깁니다.`
+              )
+          : t(
+              "resolution.subLie",
+              { shooter: shooterName },
+              `거짓말 적발! 카드를 낸 ${shooterName} 님이 방아쇠를 당깁니다.`
+            );
       }
       verdictBannerEl.classList.add("visible");
     }, verdictAt)
@@ -1176,6 +1331,7 @@ function startResolutionSequence(res) {
   let cursorMs = verdictAt + 680;
   shots.forEach((shot, shotIdx) => {
     const shooter = getPlayerById(shot.shooterId);
+    const shooterName = shooter?.name ?? "";
     const stepTag = shots.length > 1 ? `[${shotIdx + 1}/${shots.length}] ` : "";
     const spinAt = cursorMs;
     const triggerAt = spinAt + 680;
@@ -1188,8 +1344,16 @@ function startResolutionSequence(res) {
         shotCylinderWrapEl.innerHTML = renderCylinderSvg(shot.chambersBefore, 66);
         shotCylinderWrapEl.classList.add("spin");
         shotLabelEl.className = "shot-label";
-        shotLabelEl.textContent = `${stepTag}${shooter?.name ?? ""} 님이 리볼버를 겨눕니다...`;
-        shotOddsEl.textContent = `격발 확률 1/${Math.max(1, 6 - shot.chambersBefore)}`;
+        shotLabelEl.textContent = t(
+          "resolution.shotAiming",
+          { step: stepTag, shooter: shooterName },
+          `${stepTag}${shooterName} 님이 리볼버를 겨눕니다...`
+        );
+        shotOddsEl.textContent = t(
+          "resolution.shotOdds",
+          { denom: Math.max(1, 6 - shot.chambersBefore) },
+          `격발 확률 1/${Math.max(1, 6 - shot.chambersBefore)}`
+        );
       }, spinAt)
     );
 
@@ -1213,8 +1377,16 @@ function startResolutionSequence(res) {
           vfx.burstCardConfetti(seatCoords.x, seatCoords.y, 58);
 
           shotLabelEl.className = "shot-label dead";
-          shotLabelEl.textContent = `${stepTag}💥 빵! ${shooter?.name ?? ""} 님 탈락!`;
-          shotOddsEl.textContent = `실탄 격발 (${shot.chambersAfter}/6번 약실)`;
+          shotLabelEl.textContent = t(
+            "resolution.shotBang",
+            { step: stepTag, shooter: shooterName },
+            `${stepTag}💥 빵! ${shooterName} 님 탈락!`
+          );
+          shotOddsEl.textContent = t(
+            "resolution.shotBangDetail",
+            { fired: shot.chambersAfter },
+            `실탄 격발 (${shot.chambersAfter}/6번 약실)`
+          );
         } else {
           sound.playClickEmpty();
           shotCylinderWrapEl.classList.add("hammer-click");
@@ -1222,8 +1394,16 @@ function startResolutionSequence(res) {
           const prevDenom = Math.max(1, 6 - shot.chambersBefore);
           const nextDenom = Math.max(1, 6 - shot.chambersAfter);
           shotLabelEl.className = "shot-label safe";
-          shotLabelEl.textContent = `${stepTag}딸깍... ${shooter?.name ?? ""} 님 생존!`;
-          shotOddsEl.textContent = `빈 약실 · 다음 격발 확률 1/${prevDenom} → 1/${nextDenom}`;
+          shotLabelEl.textContent = t(
+            "resolution.shotClick",
+            { step: stepTag, shooter: shooterName },
+            `${stepTag}딸깍... ${shooterName} 님 생존!`
+          );
+          shotOddsEl.textContent = t(
+            "resolution.shotClickDetail",
+            { prevDenom, nextDenom },
+            `빈 약실 · 다음 격발 확률 1/${prevDenom} → 1/${nextDenom}`
+          );
         }
       }, triggerAt)
     );
@@ -1240,14 +1420,20 @@ function renderWinner() {
   winnerOverlayEl.classList.remove("hidden");
 
   const winner = getPlayerById(gameState.winnerId);
-  winnerNameEl.textContent = winner ? winner.name : "무승부";
+  winnerNameEl.textContent = winner ? winner.name : t("winner.fallbackName", {}, "무승부");
   winnerSubEl.textContent = winner
-    ? `총 ${gameState.roundNumber}라운드의 심리전 끝에 최후의 생존자가 되었습니다!`
-    : "게임이 종료되었습니다.";
+    ? t(
+        "winner.summary",
+        { rounds: gameState.roundNumber },
+        `총 ${gameState.roundNumber}라운드의 심리전 끝에 최후의 생존자가 되었습니다!`
+      )
+    : t("winner.emptySummary", {}, "게임이 종료되었습니다.");
 
   const isHost = gameState.hostId === gameState.selfId;
   btnRematchEl.disabled = !isHost;
-  btnRematchEl.textContent = isHost ? "대기실로 돌아가기" : "방장이 새 게임을 준비 중...";
+  btnRematchEl.textContent = isHost
+    ? t("winner.btnRematchHost", {}, "대기실로 돌아가기")
+    : t("winner.btnRematchGuest", {}, "방장이 새 게임을 준비 중...");
 
   if (!lastWinnerHandled) {
     lastWinnerHandled = true;
@@ -1301,10 +1487,17 @@ function copyInviteLink() {
   if (navigator.clipboard?.writeText) {
     navigator.clipboard
       .writeText(inviteUrl)
-      .then(() => showToast(`초대 링크 복사 완료! (${inviteUrl})`, true))
-      .catch(() => showToast(`방 코드: ${roomId}`, true));
+      .then(() =>
+        showToast(
+          t("toasts.inviteCopied", { url: inviteUrl }, `초대 링크 복사 완료! (${inviteUrl})`),
+          true
+        )
+      )
+      .catch(() =>
+        showToast(t("toasts.inviteFallback", { roomId }, `방 코드: ${roomId}`), true)
+      );
   } else {
-    showToast(`방 코드: ${roomId}`, true);
+    showToast(t("toasts.inviteFallback", { roomId }, `방 코드: ${roomId}`), true);
   }
 }
 
@@ -1348,7 +1541,10 @@ async function submitNicknameModal() {
   const saved = await persistNickname(inputEditNameEl.value, { broadcastRename: true });
   if (!saved) return;
   nicknameModalEl.classList.add("hidden");
-  showToast(`닉네임이 '${saved}'(으)로 저장되었습니다.`, true);
+  showToast(
+    t("nicknameModal.savedToast", { name: saved }, `닉네임이 '${saved}'(으)로 저장되었습니다.`),
+    true
+  );
 }
 
 btnEditNameEl.addEventListener("click", openNicknameModal);
@@ -1369,14 +1565,15 @@ inputEditNameEl.addEventListener("keydown", (e) => {
 
 btnCreateRoomEl.addEventListener("click", async () => {
   sound.unlock();
-  const rawName = inputNameEl.value.trim() || currentNickname || "용사";
+  const rawName =
+    inputNameEl.value.trim() || currentNickname || t("table.defaultName", {}, "용사");
   const name = (await persistNickname(rawName, { broadcastRename: false })) || rawName;
   try {
     const res = await fetch("/api/liar/rooms", { method: "POST" });
     const data = await res.json();
     connectToRoom(data.roomId, name);
   } catch {
-    showToast("방을 생성하지 못했습니다.");
+    showToast(t("toasts.createRoomFailed", {}, "방을 생성하지 못했습니다."));
   }
 });
 
@@ -1384,10 +1581,11 @@ btnJoinRoomEl.addEventListener("click", async () => {
   sound.unlock();
   const code = inputRoomEl.value.trim().toUpperCase();
   if (code.length < 3) {
-    showToast("방 코드를 3자리 이상 입력해 주세요.");
+    showToast(t("toasts.roomCodeTooShort", {}, "방 코드를 3자리 이상 입력해 주세요."));
     return;
   }
-  const rawName = inputNameEl.value.trim() || currentNickname || "용사";
+  const rawName =
+    inputNameEl.value.trim() || currentNickname || t("table.defaultName", {}, "용사");
   const name = (await persistNickname(rawName, { broadcastRename: false })) || rawName;
   connectToRoom(code, name);
 });
@@ -1463,8 +1661,10 @@ async function bootstrap() {
 
   initTelegramWebApp();
 
-  // Load saved nickname from Cloudflare D1 (shared across Telegram & Web sessions)
-  const profile = await fetchSavedProfile();
+  // Load editable strings catalog + saved D1 nickname concurrently
+  const [, profile] = await Promise.all([loadStrings(), fetchSavedProfile()]);
+  applyStaticStrings();
+
   const savedRemoteName = profile?.savedNickname || "";
   const effectiveName =
     savedRemoteName ||

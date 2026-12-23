@@ -81,6 +81,7 @@ export interface RoomNotice {
   text: string;
   tone: "info" | "warning" | "danger" | "success";
   createdAt: number;
+  routine?: boolean;
 }
 
 export interface GameRoomState {
@@ -99,6 +100,7 @@ export interface GameRoomState {
   phaseDeadline: number | null;
   botActionAt: number | null;
   pendingBotCardIds?: string[] | null;
+  emptyRoomDeadline?: number | null;
   resolution: ResolutionState | null;
   winnerId: string | null;
   noticeSeq: number;
