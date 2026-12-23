@@ -87,6 +87,7 @@ export interface GameRoomState {
   turnDeadline: number | null;
   phaseDeadline: number | null;
   botActionAt: number | null;
+  pendingBotCardIds?: string[] | null;
   resolution: ResolutionState | null;
   winnerId: string | null;
   noticeSeq: number;

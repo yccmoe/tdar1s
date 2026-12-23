@@ -16,6 +16,7 @@ const muteBtnEl = document.getElementById("mute-btn");
 const rulesBtnEl = document.getElementById("rules-btn");
 
 const opponentsRowEl = document.getElementById("opponents-row");
+const opponentHandStageEl = document.getElementById("opponent-hand-stage");
 const tableNoticeEl = document.getElementById("table-notice");
 const targetPlaqueEl = document.getElementById("target-plaque");
 const plaqueRankEl = document.getElementById("plaque-rank");
@@ -92,6 +93,7 @@ let currentNickname = "";
 let gameState = null;
 let selectedCardIds = [];
 let prevOpponentSelectCounts = new Map();
+let lastSpotlightPlayerId = null;
 let lastRoundIntroPlayed = 0;
 let lastPileCount = 0;
 let lastResolutionStartedAt = 0;
@@ -484,6 +486,7 @@ function onStateUpdate(nextState) {
   renderTopBar();
   renderLobby();
   renderOpponents();
+  renderOpponentSpotlight();
   renderCenterTable();
   renderSelfDock();
   renderWinner();
@@ -604,7 +607,6 @@ function renderOpponents() {
 
   for (const p of opponents) {
     const isTurn = gameState.phase === "playing" && gameState.turnPlayerId === p.id;
-    const readyCount = isTurn ? Math.min(p.selectedCount ?? 0, p.handCount) : 0;
 
     const card = document.createElement("div");
     card.className = "seat-card";
@@ -629,19 +631,6 @@ function renderOpponents() {
     const oddsText = p.alive ? `1/${Math.max(1, p.remainingChambers)}` : "💀";
     const dangerClass = p.alive && p.remainingChambers <= 2 ? "danger" : "";
 
-    let miniCardsHtml = "";
-    const showCards = Math.min(5, p.handCount);
-    const raisedStartIdx = Math.max(0, showCards - readyCount);
-    for (let i = 0; i < showCards; i++) {
-      const raised = readyCount > 0 && i >= raisedStartIdx ? " raised" : "";
-      miniCardsHtml += `<span class="mini-card-back${raised}"></span>`;
-    }
-
-    const readyHintHtml =
-      readyCount > 0
-        ? `<div class="seat-ready-hint">🃏 ${readyCount}장 준비 중...</div>`
-        : "";
-
     card.innerHTML = `
       <div class="seat-head">
         <span class="seat-name">${escapeHtml(p.name)}</span>
@@ -649,19 +638,138 @@ function renderOpponents() {
       </div>
       <div class="seat-metrics">
         <div class="mini-hand">
-          <div class="mini-cards-fan">${miniCardsHtml}</div>
-          <span class="hand-count-text">${p.alive ? `${p.handCount}장` : "-"}</span>
+          <span class="hand-count-text">${p.alive ? `🃏 ${p.handCount}장` : "-"}</span>
         </div>
         <div class="revolver-badge ${dangerClass}" title="리볼버 실탄 확률">
-          ${renderCylinderSvg(p.chambersFired, 20)}
+          ${renderCylinderSvg(p.chambersFired, 18)}
           <span class="revolver-odds">${oddsText}</span>
         </div>
       </div>
-      ${readyHintHtml}
       <div class="seat-turn-bar"><div class="seat-turn-bar-fill" data-turn-bar="${p.id}"></div></div>
     `;
     opponentsRowEl.appendChild(card);
   }
+}
+
+function pickSpotlightOpponent() {
+  if (!gameState || gameState.phase === "lobby") return null;
+  const opponents = getClockwiseOpponents();
+  if (opponents.length === 0) return null;
+
+  // 1. If an opponent is currently taking their turn -> spotlight them!
+  if (
+    (gameState.phase === "playing" || gameState.phase === "round_intro") &&
+    gameState.turnPlayerId &&
+    gameState.turnPlayerId !== gameState.selfId
+  ) {
+    const activeOpp = opponents.find((p) => p.id === gameState.turnPlayerId);
+    if (activeOpp) return { player: activeOpp, isActiveTurn: gameState.phase === "playing" };
+  }
+
+  // 2. When it's our turn and an opponent just submitted cards -> keep that opponent across from us (recessed)
+  if (gameState.lastPlay && gameState.lastPlay.playerId !== gameState.selfId) {
+    const accusedOpp = opponents.find((p) => p.id === gameState.lastPlay.playerId);
+    if (accusedOpp) return { player: accusedOpp, isActiveTurn: false };
+  }
+
+  // 3. Fallback: keep previously spotlighted alive opponent, or first clockwise alive opponent
+  const prevOpp = lastSpotlightPlayerId
+    ? opponents.find((p) => p.id === lastSpotlightPlayerId && p.alive)
+    : null;
+  const fallback = prevOpp || opponents.find((p) => p.alive) || opponents[0];
+  return { player: fallback, isActiveTurn: false };
+}
+
+function buildSpotlightSlideEl(player, isActiveTurn) {
+  const readyCount = isActiveTurn ? Math.min(player.selectedCount ?? 0, player.handCount) : 0;
+  const count = Math.min(5, Math.max(0, player.handCount));
+
+  const slide = document.createElement("div");
+  slide.className = "opp-spotlight-slide";
+  slide.dataset.spotlightId = player.id;
+  if (!isActiveTurn) slide.classList.add("is-recessed");
+
+  const statusText = !player.alive
+    ? "탈락"
+    : player.roundStatus === "escaped"
+      ? "안전 탈출"
+      : readyCount > 0
+        ? `${readyCount}장 고르는 중...`
+        : isActiveTurn
+          ? "차례 진행 중"
+          : "대기 중";
+
+  // Pick which card indices bob forward (centered symmetrically for visual drama!)
+  const bobIndices = new Set();
+  if (readyCount > 0 && count > 0) {
+    const startIdx = Math.floor((count - readyCount) / 2);
+    for (let i = 0; i < readyCount; i++) {
+      bobIndices.add(startIdx + i);
+    }
+  }
+
+  let fanHtml = "";
+  const mid = (count - 1) / 2;
+  for (let i = 0; i < count; i++) {
+    const rot = ((i - mid) * 4.2).toFixed(1);
+    const bobClass = bobIndices.has(i) ? " bobbing" : "";
+    const delayStyle = bobIndices.has(i) ? `;animation-delay:${((i % 3) * 0.11).toFixed(2)}s` : "";
+    fanHtml += `<div class="opp-big-card${bobClass}" style="--fan-rot:${rot}deg${delayStyle}"></div>`;
+  }
+
+  slide.innerHTML = `
+    <div class="opp-spotlight-meta">
+      <span>${escapeHtml(player.name)}</span>
+      <span class="opp-spotlight-pill${readyCount > 0 ? " readying" : ""}">${statusText}</span>
+    </div>
+    <div class="opp-big-fan">${fanHtml}</div>
+  `;
+  return slide;
+}
+
+function renderOpponentSpotlight() {
+  if (!opponentHandStageEl) return;
+
+  const picked = pickSpotlightOpponent();
+  if (!picked) {
+    opponentHandStageEl.innerHTML = "";
+    lastSpotlightPlayerId = null;
+    return;
+  }
+
+  const { player, isActiveTurn } = picked;
+  const switchedOpponent = lastSpotlightPlayerId !== null && lastSpotlightPlayerId !== player.id;
+
+  const existingSlide = opponentHandStageEl.querySelector(
+    ".opp-spotlight-slide:not(.slide-out-left)"
+  );
+
+  if (switchedOpponent && existingSlide) {
+    // Slide previous opponent out to the left while next clockwise opponent slides in from the right!
+    const ghost = existingSlide.cloneNode(true);
+    ghost.classList.remove("slide-in-right");
+    ghost.classList.add("slide-out-left");
+    existingSlide.remove();
+    opponentHandStageEl.appendChild(ghost);
+    setTimeout(() => ghost.remove(), 400);
+
+    const nextSlide = buildSpotlightSlideEl(player, isActiveTurn);
+    nextSlide.classList.add("slide-in-right");
+    opponentHandStageEl.appendChild(nextSlide);
+  } else {
+    // Update current spotlight opponent in-place (preserves smooth card bobbing without re-sliding)
+    const nextSlide = buildSpotlightSlideEl(player, isActiveTurn);
+    if (lastSpotlightPlayerId === null) {
+      nextSlide.classList.add("slide-in-right");
+    }
+    if (existingSlide) {
+      existingSlide.replaceWith(nextSlide);
+    } else {
+      opponentHandStageEl.appendChild(nextSlide);
+    }
+  }
+
+  lastSpotlightPlayerId = player.id;
 }
 
 function renderCenterTable() {
@@ -791,13 +899,8 @@ function renderActionButtons() {
   btnDoubtEl.disabled = !canDoubt;
   btnDoubtEl.classList.toggle("armed", canDoubt);
   if (revolverCtaLabelEl) {
-    if (canDoubt) {
-      revolverCtaLabelEl.textContent = "거짓말! · 리볼버 클릭";
-    } else if (isMyTurn && !gameState.lastPlay) {
-      revolverCtaLabelEl.textContent = "첫 턴 · 카드 제출";
-    } else {
-      revolverCtaLabelEl.textContent = "테이블 위 리볼버";
-    }
+    revolverCtaLabelEl.classList.toggle("hidden", !canDoubt);
+    revolverCtaLabelEl.textContent = canDoubt ? "거짓말! · 리볼버 클릭" : "";
   }
 }
 

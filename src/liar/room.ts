@@ -338,14 +338,29 @@ export class LiarGameRoom extends DurableObject {
     if (state.phase === "playing" && state.turnPlayerId) {
       const turnPlayer = state.players.find((p) => p.id === state.turnPlayerId);
       if (turnPlayer?.isBot && state.botActionAt !== null && state.botActionAt <= now) {
-        const decision = chooseBotAction(state, turnPlayer.id);
-        if (decision.action === "doubt") {
-          declareDoubt(state, turnPlayer.id, now);
+        if (state.pendingBotCardIds && state.pendingBotCardIds.length > 0) {
+          const cardsToPlay = [...state.pendingBotCardIds];
+          state.pendingBotCardIds = null;
+          const res = playCards(state, turnPlayer.id, cardsToPlay, now);
+          if (!res.ok) {
+            handleTurnTimeout(state, now);
+          }
+          changed = true;
         } else {
-          playCards(state, turnPlayer.id, decision.cardIds, now);
+          const decision = chooseBotAction(state, turnPlayer.id);
+          if (decision.action === "doubt") {
+            state.pendingBotCardIds = null;
+            declareDoubt(state, turnPlayer.id, now);
+          } else {
+            // Telegraph card selection count for ~850ms so everyone sees the big cards bob!
+            setSelectionPreview(state, turnPlayer.id, decision.cardIds.length);
+            state.pendingBotCardIds = decision.cardIds;
+            state.botActionAt = now + 850;
+          }
+          changed = true;
         }
-        changed = true;
       } else if (state.turnDeadline !== null && state.turnDeadline <= now) {
+        state.pendingBotCardIds = null;
         handleTurnTimeout(state, now);
         changed = true;
       }

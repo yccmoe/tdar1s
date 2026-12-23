@@ -450,6 +450,7 @@ export function resetToLobby(
   state.turnDeadline = null;
   state.phaseDeadline = null;
   state.botActionAt = null;
+  state.pendingBotCardIds = null;
   state.resolution = null;
   state.winnerId = null;
 
@@ -473,6 +474,7 @@ export function startNewRound(
     state.turnDeadline = null;
     state.phaseDeadline = null;
     state.botActionAt = null;
+    state.pendingBotCardIds = null;
     return;
   }
 
@@ -508,6 +510,7 @@ export function startNewRound(
   state.phaseDeadline = now + ROUND_INTRO_MS;
   state.turnDeadline = null;
   state.botActionAt = null;
+  state.pendingBotCardIds = null;
 
   pushNotice(
     state,
