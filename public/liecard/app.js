@@ -68,6 +68,8 @@ const shotBoxEl = document.getElementById("shot-box");
 const shotCylinderWrapEl = document.getElementById("shot-cylinder-wrap");
 const shotLabelEl = document.getElementById("shot-label");
 const shotOddsEl = document.getElementById("shot-odds");
+const triggerActionBarEl = document.getElementById("trigger-action-bar");
+const btnPullTriggerEl = document.getElementById("btn-pull-trigger");
 
 const winnerOverlayEl = document.getElementById("winner-overlay");
 const winnerNameEl = document.getElementById("winner-name");
@@ -179,6 +181,7 @@ let lastPileCount = 0;
 let lastNoticeIdShown = 0;
 let noticeHideTimer = null;
 let lastResolutionStartedAt = 0;
+let lastResolutionStageKey = "";
 let lastWinnerHandled = false;
 let revealTimers = [];
 let toastTimer = null;
@@ -410,31 +413,54 @@ async function persistNickname(rawName, { broadcastRename = true } = {}) {
   return currentNickname;
 }
 
-function activeTabKey(targetRoomId) {
-  return `liar_active_tab_${targetRoomId}`;
+const GLOBAL_ACTIVE_TAB_KEY = "liar_active_tab_global";
+
+function getGlobalActiveTab() {
+  try {
+    const raw = localStorage.getItem(GLOBAL_ACTIVE_TAB_KEY);
+    if (!raw) return null;
+    if (raw.startsWith("{")) {
+      return JSON.parse(raw);
+    }
+    return { tabId: raw, roomId: null, ts: 0 };
+  } catch {
+    return null;
+  }
 }
 
-function isTabSuperseded(targetRoomId = roomId) {
-  if (sessionTerminated) return true;
-  if (!targetRoomId) return false;
-  try {
-    const active = localStorage.getItem(activeTabKey(targetRoomId));
-    return Boolean(active && active !== TAB_ID);
-  } catch {
-    return false;
+function getSupersededReason(otherRoomId) {
+  if (otherRoomId && roomId && otherRoomId !== roomId) {
+    return t(
+      "terminated.otherGameReason",
+      {},
+      "같은 기기에서 다른 게임에 새로 접속하여 이 연결이 자동으로 폐기되었습니다."
+    );
   }
+  return t(
+    "terminated.sameDeviceReason",
+    {},
+    "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다."
+  );
+}
+
+function isTabSuperseded() {
+  if (sessionTerminated) return true;
+  if (!roomId) return false;
+  const active = getGlobalActiveTab();
+  return Boolean(active?.tabId && active.tabId !== TAB_ID);
 }
 
 function claimActiveTab(targetRoomId) {
   if (!targetRoomId) return;
+  const record = { tabId: TAB_ID, roomId: targetRoomId, ts: TAB_CREATED_AT };
   try {
-    localStorage.setItem(activeTabKey(targetRoomId), TAB_ID);
+    localStorage.setItem(GLOBAL_ACTIVE_TAB_KEY, JSON.stringify(record));
   } catch {
     // Ignore storage errors
   }
   if (tabChannel) {
     try {
-      tabChannel.postMessage({ type: "takeover", roomId: targetRoomId, tabId: TAB_ID });
+      tabChannel.postMessage({ type: "takeover", ...record });
     } catch {
       // Ignore BroadcastChannel errors
     }
@@ -467,49 +493,34 @@ function terminateSession(reason) {
 if (tabChannel) {
   tabChannel.addEventListener("message", (event) => {
     const data = event.data;
-    if (
-      data?.type === "takeover" &&
-      data.tabId !== TAB_ID &&
-      roomId &&
-      data.roomId === roomId
-    ) {
-      terminateSession(
-        t(
-          "terminated.sameDeviceReason",
-          {},
-          "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다."
-        )
-      );
+    // Evict any older open game connection on this device (same room OR a different room!)
+    if (data?.type === "takeover" && data.tabId !== TAB_ID && roomId) {
+      terminateSession(getSupersededReason(data.roomId));
     }
   });
 }
 
 window.addEventListener("storage", (event) => {
   if (!roomId) return;
-  if (event.key === activeTabKey(roomId) && event.newValue && event.newValue !== TAB_ID) {
-    terminateSession(
-      t(
-        "terminated.sameDeviceReason",
-        {},
-        "같은 기기의 새 창에서 접속하여 이 연결이 자동으로 폐기되었습니다."
-      )
-    );
+  if (event.key === GLOBAL_ACTIVE_TAB_KEY && event.newValue) {
+    const active = getGlobalActiveTab();
+    if (active?.tabId && active.tabId !== TAB_ID) {
+      terminateSession(getSupersededReason(active.roomId));
+    }
   }
 });
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && isTabSuperseded()) {
-    terminateSession(
-      t("terminated.staleReason", {}, "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다.")
-    );
+    const active = getGlobalActiveTab();
+    terminateSession(getSupersededReason(active?.roomId));
   }
 });
 
 function sendMsg(payload) {
   if (sessionTerminated || isTabSuperseded()) {
-    terminateSession(
-      t("terminated.staleReason", {}, "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다.")
-    );
+    const active = getGlobalActiveTab();
+    terminateSession(getSupersededReason(active?.roomId));
     return;
   }
   if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -728,14 +739,14 @@ function onStateUpdate(nextState) {
   renderSelfDock();
   renderWinner();
 
-  // Trigger Doubt Spotlight / Reveal Sequence
+  // Trigger / Update Doubt Spotlight & Interactive Revolver Shooting Sequence
   if (gameState.phase === "resolving" && gameState.resolution) {
-    if (gameState.resolution.startedAt !== lastResolutionStartedAt) {
-      lastResolutionStartedAt = gameState.resolution.startedAt;
-      startResolutionSequence(gameState.resolution);
-    }
+    syncResolutionUi(gameState.resolution);
   } else {
     revealOverlayEl.classList.add("hidden");
+    triggerActionBarEl?.classList.add("hidden");
+    shotCylinderWrapEl.classList.remove("spin", "spinning-idle", "hammer-click", "recoil");
+    lastResolutionStageKey = "";
     clearRevealSequence();
   }
 }
@@ -1215,48 +1226,56 @@ function renderActionButtons() {
   }
 }
 
-/** Spec 6: Multi-stage VFX & SFX Resolution Sequence (supports single shot + Devil multi-shot!) */
-function startResolutionSequence(res) {
-  clearRevealSequence();
-  revealOverlayEl.classList.remove("hidden");
-
-  const challenger = getPlayerById(res.challengerId);
+function applyVerdictBanner(res) {
   const accused = getPlayerById(res.accusedId);
-  const shots =
-    Array.isArray(res.shots) && res.shots.length > 0
-      ? res.shots
-      : [
-          {
-            shooterId: res.shooterId,
-            hit: res.hit,
-            chambersBefore: res.chambersBefore,
-            chambersAfter: res.chambersAfter,
-          },
-        ];
+  const queueLen =
+    Array.isArray(res.shooterQueue) && res.shooterQueue.length > 0
+      ? res.shooterQueue.length
+      : Math.max(1, res.shots?.length ?? 1);
 
-  revealKickerEl.textContent = res.forced
-    ? t("resolution.kickerForced", {}, "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)")
-    : t("resolution.kickerDoubt", {}, "🚨 거짓말 선언 (DOUBT)");
-  revealHeadlineEl.textContent = t(
-    "resolution.headline",
-    {
-      challenger: challenger?.name ?? "플레이어",
-      accused: accused?.name ?? "플레이어",
-      rank: res.targetRank,
-    },
-    `${challenger?.name ?? "플레이어"} → ${accused?.name ?? "플레이어"} 의 카드 검증 (목표: ${res.targetRank})`
-  );
+  if (res.devilTriggered) {
+    verdictStampEl.className = "verdict-stamp devil";
+    verdictStampEl.textContent = t("resolution.stampDevil", {}, "😈 악마 발동 · DEVIL!");
+    verdictSubEl.textContent = t(
+      "resolution.subDevil",
+      { accused: accused?.name ?? "", count: queueLen },
+      `무조건 참! ${accused?.name ?? ""} 외 생존자 전원(${queueLen}명)이 방아쇠를 당깁니다!`
+    );
+  } else {
+    const primaryShooterId =
+      res.shooterQueue?.[0] || res.currentShooterId || res.shooterId;
+    const primaryShooter = getPlayerById(primaryShooterId);
+    const shooterName = primaryShooter?.name ?? "";
+    verdictStampEl.className = `verdict-stamp ${res.isTruth ? "truth" : "lie"}`;
+    verdictStampEl.textContent = res.isTruth
+      ? t("resolution.stampTruth", {}, "참 · TRUTH")
+      : t("resolution.stampLie", {}, "거짓 · LIE!");
+    verdictSubEl.textContent = res.isTruth
+      ? res.colorJokerTriggered
+        ? t(
+            "resolution.subTruthColorJoker",
+            { shooter: shooterName },
+            `🎭 컬러 조커 효과로 전체 참! ${shooterName} 님이 방아쇠를 당깁니다.`
+          )
+        : t(
+            "resolution.subTruthNormal",
+            { shooter: shooterName },
+            `모두 유효한 카드! 의심한 ${shooterName} 님이 방아쇠를 당깁니다.`
+          )
+      : t(
+          "resolution.subLie",
+          { shooter: shooterName },
+          `거짓말 적발! 카드를 낸 ${shooterName} 님이 방아쇠를 당깁니다.`
+        );
+  }
+  verdictBannerEl.classList.add("visible");
+}
 
-  // Reset verdict & shot box
-  verdictBannerEl.classList.remove("visible");
-  shotBoxEl.classList.remove("visible");
-  shotCylinderWrapEl.classList.remove("spin", "hammer-click");
-
-  // Build face-down 3D flip card slots
+function buildRevealCards(res, immediateFlip = false) {
   revealCardsRowEl.innerHTML = "";
-  const slots = res.revealedCards.map((card) => {
+  return res.revealedCards.map((card) => {
     const slot = document.createElement("div");
-    slot.className = "flip-slot";
+    slot.className = immediateFlip ? "flip-slot flipped" : "flip-slot";
     const isCardGood =
       card.kind === "joker_color" ||
       card.kind === "joker_bw" ||
@@ -1274,142 +1293,187 @@ function startResolutionSequence(res) {
     revealCardsRowEl.appendChild(slot);
     return slot;
   });
+}
 
-  // Stage 1: Tension stinger + sequential card flips
-  sound.playDoubtStinger();
+/** Spec 6 + Interactive Trigger Pull: reveal -> awaiting_trigger (200% spinning cylinder + button/bot hesitation) -> shot_result */
+function syncResolutionUi(res) {
+  revealOverlayEl.classList.remove("hidden");
 
-  slots.forEach((slot, idx) => {
-    const timer = setTimeout(() => {
-      slot.classList.add("flipped");
-      sound.playCardFlip();
-    }, 520 + idx * 560);
-    revealTimers.push(timer);
-  });
+  const stage = res.stage || "reveal";
+  const shotIdx = res.currentShotIndex ?? 0;
+  const totalShots = Math.max(1, res.shooterQueue?.length ?? res.shots?.length ?? 1);
+  const stageKey = `${res.startedAt}:${stage}:${shotIdx}:${res.shots?.length ?? 0}`;
 
-  // Stage 2: Verdict stamp
-  const verdictAt = 520 + slots.length * 560 + 260;
-  revealTimers.push(
-    setTimeout(() => {
-      if (res.devilTriggered) {
-        verdictStampEl.className = "verdict-stamp devil";
-        verdictStampEl.textContent = t("resolution.stampDevil", {}, "😈 악마 발동 · DEVIL!");
-        verdictSubEl.textContent = t(
-          "resolution.subDevil",
-          { accused: accused?.name ?? "", count: shots.length },
-          `무조건 참! ${accused?.name ?? ""} 외 생존자 전원(${shots.length}명)이 방아쇠를 당깁니다!`
-        );
-      } else {
-        const primaryShooter = getPlayerById(shots[0].shooterId);
-        const shooterName = primaryShooter?.name ?? "";
-        verdictStampEl.className = `verdict-stamp ${res.isTruth ? "truth" : "lie"}`;
-        verdictStampEl.textContent = res.isTruth
-          ? t("resolution.stampTruth", {}, "참 · TRUTH")
-          : t("resolution.stampLie", {}, "거짓 · LIE!");
-        verdictSubEl.textContent = res.isTruth
-          ? res.colorJokerTriggered
-            ? t(
-                "resolution.subTruthColorJoker",
-                { shooter: shooterName },
-                `🎭 컬러 조커 효과로 전체 참! ${shooterName} 님이 방아쇠를 당깁니다.`
-              )
-            : t(
-                "resolution.subTruthNormal",
-                { shooter: shooterName },
-                `모두 유효한 카드! 의심한 ${shooterName} 님이 방아쇠를 당깁니다.`
-              )
-          : t(
-              "resolution.subLie",
-              { shooter: shooterName },
-              `거짓말 적발! 카드를 낸 ${shooterName} 님이 방아쇠를 당깁니다.`
-            );
-      }
-      verdictBannerEl.classList.add("visible");
-    }, verdictAt)
-  );
+  const isNewResolution = res.startedAt !== lastResolutionStartedAt;
+  if (isNewResolution) {
+    clearRevealSequence();
+    lastResolutionStartedAt = res.startedAt;
+    lastResolutionStageKey = "";
 
-  // Stage 3 & 4: Play each shot in sequence (1 normally; N sequentially in Devil mode!)
-  let cursorMs = verdictAt + 680;
-  shots.forEach((shot, shotIdx) => {
-    const shooter = getPlayerById(shot.shooterId);
+    const challenger = getPlayerById(res.challengerId);
+    const accused = getPlayerById(res.accusedId);
+    revealKickerEl.textContent = res.forced
+      ? t("resolution.kickerForced", {}, "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)")
+      : t("resolution.kickerDoubt", {}, "🚨 거짓말 선언 (DOUBT)");
+    revealHeadlineEl.textContent = t(
+      "resolution.headline",
+      {
+        challenger: challenger?.name ?? "플레이어",
+        accused: accused?.name ?? "플레이어",
+        rank: res.targetRank,
+      },
+      `${challenger?.name ?? "플레이어"} → ${accused?.name ?? "플레이어"} 의 카드 검증 (목표: ${res.targetRank})`
+    );
+
+    verdictBannerEl.classList.remove("visible");
+    shotBoxEl.classList.remove("visible");
+    triggerActionBarEl?.classList.add("hidden");
+    shotCylinderWrapEl.classList.remove("spin", "spinning-idle", "hammer-click", "recoil");
+
+    if (stage === "reveal") {
+      const slots = buildRevealCards(res, false);
+      sound.playDoubtStinger();
+      slots.forEach((slot, idx) => {
+        const timer = setTimeout(() => {
+          slot.classList.add("flipped");
+          sound.playCardFlip();
+        }, 420 + idx * 540);
+        revealTimers.push(timer);
+      });
+      const verdictAt = 420 + slots.length * 540 + 220;
+      revealTimers.push(
+        setTimeout(() => {
+          applyVerdictBanner(res);
+        }, verdictAt)
+      );
+    } else {
+      // Joined or refreshed mid-shooting: show already-flipped cards & verdict immediately
+      buildRevealCards(res, true);
+      applyVerdictBanner(res);
+    }
+  }
+
+  if (stageKey === lastResolutionStageKey) return;
+  lastResolutionStageKey = stageKey;
+
+  if (stage === "reveal") {
+    return;
+  }
+
+  // Ensure cards are flipped and verdict banner is visible before showing the revolver cylinder
+  clearRevealSequence();
+  revealCardsRowEl.querySelectorAll(".flip-slot").forEach((slot) => slot.classList.add("flipped"));
+  applyVerdictBanner(res);
+
+  const stepTag = totalShots > 1 ? `[${Math.min(shotIdx + 1, totalShots)}/${totalShots}] ` : "";
+
+  if (stage === "awaiting_trigger") {
+    const shooterId = res.currentShooterId || res.shooterId;
+    const shooter = getPlayerById(shooterId);
     const shooterName = shooter?.name ?? "";
-    const stepTag = shots.length > 1 ? `[${shotIdx + 1}/${shots.length}] ` : "";
-    const spinAt = cursorMs;
-    const triggerAt = spinAt + 680;
+    const isMeShooting = shooterId === gameState.selfId;
+    const denom = Math.max(1, 6 - (res.chambersBefore ?? 0));
 
-    revealTimers.push(
-      setTimeout(() => {
-        shotBoxEl.classList.add("visible");
-        shotCylinderWrapEl.classList.remove("spin", "hammer-click");
-        void shotCylinderWrapEl.offsetWidth;
-        shotCylinderWrapEl.innerHTML = renderCylinderSvg(shot.chambersBefore, 66);
-        shotCylinderWrapEl.classList.add("spin");
-        shotLabelEl.className = "shot-label";
-        shotLabelEl.textContent = t(
-          "resolution.shotAiming",
-          { step: stepTag, shooter: shooterName },
-          `${stepTag}${shooterName} 님이 리볼버를 겨눕니다...`
-        );
-        shotOddsEl.textContent = t(
-          "resolution.shotOdds",
-          { denom: Math.max(1, 6 - shot.chambersBefore) },
-          `격발 확률 1/${Math.max(1, 6 - shot.chambersBefore)}`
-        );
-      }, spinAt)
-    );
+    shotBoxEl.classList.add("visible");
+    shotCylinderWrapEl.classList.remove("spin", "hammer-click", "recoil");
+    shotCylinderWrapEl.innerHTML = renderCylinderSvg(res.chambersBefore ?? 0, 132);
+    void shotCylinderWrapEl.offsetWidth;
+    shotCylinderWrapEl.classList.add("spinning-idle");
 
-    revealTimers.push(
-      setTimeout(() => {
-        shotCylinderWrapEl.classList.remove("spin");
-        shotCylinderWrapEl.innerHTML = renderCylinderSvg(shot.chambersAfter, 66);
+    shotLabelEl.className = "shot-label";
+    if (isMeShooting) {
+      shotLabelEl.textContent = t(
+        "resolution.shotMyTurnPrompt",
+        { step: stepTag, shooter: shooterName },
+        `${stepTag}방아쇠를 당기세요!`
+      );
+      if (triggerActionBarEl && btnPullTriggerEl) {
+        triggerActionBarEl.classList.remove("hidden");
+        btnPullTriggerEl.disabled = false;
+        btnPullTriggerEl.textContent = t("resolution.btnPullTrigger", {}, "🔫 방아쇠 당기기");
+      }
+      sound.haptic("medium");
+    } else if (shooter?.isBot) {
+      shotLabelEl.textContent = t(
+        "resolution.shotBotThinking",
+        { step: stepTag, shooter: shooterName },
+        `${stepTag}${shooterName} 님이 방아쇠 앞에서 고민 중...`
+      );
+      triggerActionBarEl?.classList.add("hidden");
+    } else {
+      shotLabelEl.textContent = t(
+        "resolution.shotHumanWaiting",
+        { step: stepTag, shooter: shooterName },
+        `${stepTag}${shooterName} 님이 방아쇠를 당기기를 기다리는 중...`
+      );
+      triggerActionBarEl?.classList.add("hidden");
+    }
 
-        if (shot.hit) {
-          sound.playGunshot();
+    shotOddsEl.textContent = t("resolution.shotOdds", { denom }, `격발 확률 1/${denom}`);
+    return;
+  }
 
-          screenFlashEl.classList.remove("flash-bang");
-          void screenFlashEl.offsetWidth;
-          screenFlashEl.classList.add("flash-bang");
+  if (stage === "shot_result") {
+    triggerActionBarEl?.classList.add("hidden");
+    const latestShot = res.shots?.[res.shots.length - 1] || {
+      shooterId: res.shooterId,
+      hit: res.hit,
+      chambersBefore: res.chambersBefore,
+      chambersAfter: res.chambersAfter,
+    };
+    const shooter = getPlayerById(latestShot.shooterId);
+    const shooterName = shooter?.name ?? "";
 
-          stageEl.classList.remove("camera-shake");
-          void stageEl.offsetWidth;
-          stageEl.classList.add("camera-shake");
+    shotBoxEl.classList.add("visible");
+    shotCylinderWrapEl.classList.remove("spin", "spinning-idle", "hammer-click", "recoil");
+    shotCylinderWrapEl.innerHTML = renderCylinderSvg(latestShot.chambersAfter, 132);
+    void shotCylinderWrapEl.offsetWidth;
 
-          const seatCoords = getSeatScreenCoords(shot.shooterId);
-          vfx.burstCardConfetti(seatCoords.x, seatCoords.y, 58);
+    if (latestShot.hit) {
+      sound.playGunshot();
+      shotCylinderWrapEl.classList.add("recoil");
 
-          shotLabelEl.className = "shot-label dead";
-          shotLabelEl.textContent = t(
-            "resolution.shotBang",
-            { step: stepTag, shooter: shooterName },
-            `${stepTag}💥 빵! ${shooterName} 님 탈락!`
-          );
-          shotOddsEl.textContent = t(
-            "resolution.shotBangDetail",
-            { fired: shot.chambersAfter },
-            `실탄 격발 (${shot.chambersAfter}/6번 약실)`
-          );
-        } else {
-          sound.playClickEmpty();
-          shotCylinderWrapEl.classList.add("hammer-click");
+      screenFlashEl.classList.remove("flash-bang");
+      void screenFlashEl.offsetWidth;
+      screenFlashEl.classList.add("flash-bang");
 
-          const prevDenom = Math.max(1, 6 - shot.chambersBefore);
-          const nextDenom = Math.max(1, 6 - shot.chambersAfter);
-          shotLabelEl.className = "shot-label safe";
-          shotLabelEl.textContent = t(
-            "resolution.shotClick",
-            { step: stepTag, shooter: shooterName },
-            `${stepTag}딸깍... ${shooterName} 님 생존!`
-          );
-          shotOddsEl.textContent = t(
-            "resolution.shotClickDetail",
-            { prevDenom, nextDenom },
-            `빈 약실 · 다음 격발 확률 1/${prevDenom} → 1/${nextDenom}`
-          );
-        }
-      }, triggerAt)
-    );
+      stageEl.classList.remove("camera-shake");
+      void stageEl.offsetWidth;
+      stageEl.classList.add("camera-shake");
 
-    cursorMs = triggerAt + (shot.hit ? 1200 : 880);
-  });
+      const seatCoords = getSeatScreenCoords(latestShot.shooterId);
+      vfx.burstCardConfetti(seatCoords.x, seatCoords.y, 58);
+
+      shotLabelEl.className = "shot-label dead";
+      shotLabelEl.textContent = t(
+        "resolution.shotBang",
+        { step: stepTag, shooter: shooterName },
+        `${stepTag}💥 탕!   ${shooterName} 님 탈락!`
+      );
+      shotOddsEl.textContent = t(
+        "resolution.shotBangDetail",
+        { fired: latestShot.chambersAfter },
+        `실탄 격발 (${latestShot.chambersAfter}/6번 약실)`
+      );
+    } else {
+      sound.playClickEmpty();
+      shotCylinderWrapEl.classList.add("hammer-click");
+
+      const prevDenom = Math.max(1, 6 - latestShot.chambersBefore);
+      const nextDenom = Math.max(1, 6 - latestShot.chambersAfter);
+      shotLabelEl.className = "shot-label safe";
+      shotLabelEl.textContent = t(
+        "resolution.shotClick",
+        { step: stepTag, shooter: shooterName },
+        `${stepTag}딸깍... ${shooterName} 님 생존!`
+      );
+      shotOddsEl.textContent = t(
+        "resolution.shotClickDetail",
+        { prevDenom, nextDenom },
+        `살아남았다..!      1/${prevDenom} → 1/${nextDenom}`
+      );
+    }
+  }
 }
 
 function renderWinner() {
@@ -1442,19 +1506,23 @@ function renderWinner() {
   }
 }
 
-// Live 60fps Timer Loop (turn countdown + opponent turn bar + disconnect countdown)
+// Live 60fps Timer Loop (turn countdown + mint opponent bar + trigger pull countdown)
 function tickTimers() {
+  const nowServer = Date.now() + serverOffsetMs;
+
   if (gameState && gameState.phase === "playing" && gameState.turnDeadline) {
-    const nowServer = Date.now() + serverOffsetMs;
     const totalMs = gameState.settings.turnDurationSec * 1000;
     const remMs = Math.max(0, gameState.turnDeadline - nowServer);
     const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
     const secStr = (remMs / 1000).toFixed(1);
-    const urgent = remMs <= 5000;
+    const isMyTurn = gameState.turnPlayerId === gameState.selfId;
+    const urgent = isMyTurn && remMs <= 5000;
 
     timerTextEl.textContent = `${secStr}s`;
+    timerPillEl.classList.toggle("opponent-turn", !isMyTurn);
     timerPillEl.classList.toggle("urgent", urgent);
     timerFillEl.style.width = `${pct}%`;
+    timerFillEl.classList.toggle("opponent-turn", !isMyTurn);
     timerFillEl.classList.toggle("urgent", urgent);
 
     const activeBar = opponentsRowEl.querySelector(
@@ -1465,9 +1533,25 @@ function tickTimers() {
     }
   } else {
     timerTextEl.textContent = "--";
-    timerPillEl.classList.remove("urgent");
+    timerPillEl.classList.remove("opponent-turn", "urgent");
     timerFillEl.style.width = "0%";
-    timerFillEl.classList.remove("urgent");
+    timerFillEl.classList.remove("opponent-turn", "urgent");
+  }
+
+  // Live countdown while waiting for a human to pull the trigger
+  if (
+    gameState &&
+    gameState.phase === "resolving" &&
+    gameState.resolution?.stage === "awaiting_trigger" &&
+    gameState.resolution.triggerDeadline
+  ) {
+    const remSec = Math.max(0, Math.ceil((gameState.resolution.triggerDeadline - nowServer) / 1000));
+    const denom = Math.max(1, 6 - (gameState.resolution.chambersBefore ?? 0));
+    shotOddsEl.textContent = t(
+      "resolution.shotOddsTimer",
+      { denom, sec: remSec },
+      `격발 확률 1/${denom} · ${remSec}초`
+    );
   }
 
   requestAnimationFrame(tickTimers);
@@ -1639,6 +1723,13 @@ btnDoubtEl.addEventListener("click", () => {
   sound.unlock();
   sound.playHammerCock();
   sendMsg({ type: "doubt" });
+});
+
+btnPullTriggerEl?.addEventListener("click", () => {
+  sound.unlock();
+  sound.playHammerCock();
+  btnPullTriggerEl.disabled = true;
+  sendMsg({ type: "pull_trigger" });
 });
 
 btnRematchEl.addEventListener("click", () => {

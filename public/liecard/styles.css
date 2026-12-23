@@ -403,7 +403,8 @@ body {
 .seat-turn-bar-fill {
   height: 100%;
   width: 100%;
-  background: linear-gradient(90deg, var(--brass), var(--brass-bright));
+  background: linear-gradient(90deg, hsl(168, 72%, 44%), hsl(164, 88%, 68%));
+  box-shadow: 0 0 8px hsla(166, 85%, 60%, 0.4);
   transform-origin: left center;
 }
 
@@ -851,6 +852,11 @@ body {
   border: 1px solid var(--border-subtle);
 }
 
+.timer-pill.opponent-turn {
+  color: hsl(164, 86%, 74%);
+  border-color: hsla(166, 75%, 56%, 0.48);
+}
+
 .timer-pill.urgent {
   color: var(--crimson-soft);
   border-color: hsla(353, 72%, 52%, 0.65);
@@ -879,7 +885,12 @@ body {
   height: 100%;
   width: 0%;
   background: linear-gradient(90deg, var(--brass), var(--brass-bright));
-  transition: width 0.1s linear;
+  transition: width 0.1s linear, background 0.25s ease;
+}
+
+.timer-fill.opponent-turn {
+  background: linear-gradient(90deg, hsl(168, 72%, 44%), hsl(164, 88%, 68%));
+  box-shadow: 0 0 10px hsla(166, 85%, 60%, 0.45);
 }
 
 .timer-fill.urgent {
@@ -1476,10 +1487,10 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: rgba(12, 8, 6, 0.85);
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(12, 8, 6, 0.88);
   border: 1px solid var(--border-subtle);
   opacity: 0;
   transform: translateY(12px);
@@ -1492,13 +1503,24 @@ body {
 }
 
 .shot-cylinder-wrap {
-  width: 68px;
-  height: 68px;
+  width: 136px;
+  height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.65));
 }
 
 .shot-cylinder-wrap.spin {
   animation: cylinderSpin 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shot-cylinder-wrap.spinning-idle {
+  animation: cylinderSpinIdle 1.35s linear infinite;
+  filter:
+    drop-shadow(0 8px 18px rgba(0, 0, 0, 0.65))
+    drop-shadow(0 0 18px hsla(40, 72%, 58%, 0.35));
 }
 
 @keyframes cylinderSpin {
@@ -1513,8 +1535,20 @@ body {
   }
 }
 
+@keyframes cylinderSpinIdle {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.03);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
 .shot-cylinder-wrap.hammer-click {
-  animation: hammerDrop 0.22s ease;
+  animation: hammerDrop 0.24s ease;
 }
 
 @keyframes hammerDrop {
@@ -1522,15 +1556,31 @@ body {
     transform: translateY(0);
   }
   40% {
-    transform: translateY(4px) scale(0.95);
+    transform: translateY(6px) scale(0.95);
   }
   100% {
     transform: translateY(0) scale(1);
   }
 }
 
+.shot-cylinder-wrap.recoil {
+  animation: shotRecoil 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes shotRecoil {
+  0% {
+    transform: scale(1.16) rotate(-14deg);
+  }
+  45% {
+    transform: scale(0.92) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
 .shot-label {
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   font-weight: 800;
 }
 
@@ -1544,8 +1594,60 @@ body {
 
 .shot-odds {
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   color: var(--ink-muted);
+}
+
+/* Bottom Trigger Pull Action Bar inside Shooting UI */
+.trigger-action-bar {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+}
+
+.trigger-action-bar.hidden {
+  display: none;
+}
+
+.btn-pull-trigger {
+  width: 100%;
+  max-width: 320px;
+  min-height: 52px;
+  font-size: 1.04rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border-radius: 14px;
+  background: linear-gradient(180deg, hsl(353, 76%, 50%) 0%, hsl(353, 78%, 34%) 100%);
+  border: 1.5px solid hsla(40, 82%, 70%, 0.72);
+  color: var(--ivory);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.55),
+    0 0 22px hsla(353, 85%, 52%, 0.5);
+  animation: triggerPulse 1.15s ease-in-out infinite alternate;
+}
+
+.btn-pull-trigger:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.015);
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.62),
+    0 0 28px hsla(353, 90%, 58%, 0.72);
+}
+
+.btn-pull-trigger:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+@keyframes triggerPulse {
+  from {
+    box-shadow:
+      0 10px 24px rgba(0, 0, 0, 0.55),
+      0 0 14px hsla(353, 85%, 52%, 0.35);
+  }
+  to {
+    box-shadow:
+      0 12px 28px rgba(0, 0, 0, 0.62),
+      0 0 28px hsla(353, 92%, 58%, 0.75);
+  }
 }
 
 /* Winner Overlay */

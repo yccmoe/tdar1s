@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  addBotPlayer,
   createDeck,
   createInitialRoomState,
   evaluatePlay,
@@ -8,6 +9,9 @@ import {
   finishRoundIntro,
   playCards,
   declareDoubt,
+  beginShooterAim,
+  pullTrigger,
+  advanceResolutionStep,
   advanceAfterResolution,
   handleTurnTimeout,
   markPlayerDisconnected,
@@ -17,6 +21,8 @@ import {
   renamePlayer,
   setSelectionPreview,
   shuffleLobbySeats,
+  BOT_TRIGGER_MAX_MS,
+  BOT_TRIGGER_MIN_MS,
   TARGET_RANKS,
 } from "../src/liar/engine";
 import type { Card } from "../src/liar/types";
@@ -245,9 +251,23 @@ describe("Liar's Card Engine", () => {
     pA.hand[0] = { id: `${wrongRank}_C`, kind: "normal", rank: wrongRank, suit: "C" };
     playCards(state, pA.id, [pA.hand[0].id], 6000, fixedRng(0));
 
-    // pB doubts -> Lie -> pA shoots chamber 0 (empty, survives!)
+    // pB doubts -> Lie -> enters reveal, then awaiting_trigger for pA (NOT fired yet!)
     declareDoubt(state, pB.id, 7000);
+    expect(state.resolution!.stage).toBe("reveal");
     expect(state.resolution!.shooterId).toBe(pA.id);
+    expect(pA.revolver.chambersFired).toBe(0);
+
+    // Reveal finishes -> awaiting_trigger for pA
+    expect(advanceResolutionStep(state, state.phaseDeadline!, fixedRng(0))).toBe(true);
+    expect(state.resolution!.stage).toBe("awaiting_trigger");
+    expect(state.resolution!.currentShooterId).toBe(pA.id);
+
+    // Wrong player cannot pull pA's trigger
+    expect(pullTrigger(state, pB.id, 10000).ok).toBe(false);
+
+    // pA pulls trigger -> chamber 0 (empty, survives!)
+    expect(pullTrigger(state, pA.id, 10000).ok).toBe(true);
+    expect(state.resolution!.stage).toBe("shot_result");
     expect(state.resolution!.hit).toBe(false);
     expect(pA.revolver.chambersFired).toBe(1);
     expect(pA.alive).toBe(true);
@@ -261,11 +281,13 @@ describe("Liar's Card Engine", () => {
 
     finishRoundIntro(state, 16000, fixedRng(0));
 
-    // Round 2: pA lies again -> pB doubts -> pA shoots chamber 1 (LIVE BULLET -> dies!)
+    // Round 2: pA lies again -> pB doubts -> pA pulls trigger on chamber 1 (LIVE BULLET -> dies!)
     const wrongRank2 = TARGET_RANKS.find((r) => r !== state.targetRank)!;
     pA.hand[0] = { id: `${wrongRank2}_D`, kind: "normal", rank: wrongRank2, suit: "D" };
     playCards(state, pA.id, [pA.hand[0].id], 17000, fixedRng(0));
     declareDoubt(state, pB.id, 18000);
+    beginShooterAim(state, 20000, fixedRng(0));
+    expect(pullTrigger(state, pA.id, 21000).ok).toBe(true);
 
     expect(state.resolution!.hit).toBe(true);
     expect(pA.alive).toBe(false);
@@ -380,7 +402,7 @@ describe("Liar's Card Engine", () => {
     expect(state.players.map((p) => p.id).join(",")).toBe(after);
   });
 
-  it("Devil mode: forces ALL other alive players to pull the trigger once when Devil card is doubted", () => {
+  it("Devil mode: queues ALL other alive players sequentially to pull their triggers when Devil card is doubted", () => {
     const state = createInitialRoomState("ROOM9");
     joinPlayer(state, "p1", "P1", 1000);
     joinPlayer(state, "p2", "P2", 1000);
@@ -414,23 +436,72 @@ describe("Liar's Card Engine", () => {
     expect(state.phase).toBe("resolving");
     expect(state.resolution!.isTruth).toBe(true);
     expect(state.resolution!.devilTriggered).toBe(true);
-    expect(state.resolution!.shots.map((s) => s.shooterId)).toEqual(["p2", "p3", "p4"]);
+    expect(state.resolution!.shooterQueue).toEqual(["p2", "p3", "p4"]);
 
+    // Step 1: Reveal -> P2 aims & pulls trigger -> dies
+    expect(advanceResolutionStep(state, state.phaseDeadline!, fixedRng(0))).toBe(true);
+    expect(state.resolution!.currentShooterId).toBe("p2");
+    expect(pullTrigger(state, "p2", 10000).ok).toBe(true);
+    expect(p2.alive).toBe(false);
+
+    // Step 2: Shot result finishes -> P3 aims & pulls trigger -> survives
+    expect(advanceResolutionStep(state, state.phaseDeadline!, fixedRng(0))).toBe(true);
+    expect(state.resolution!.currentShooterId).toBe("p3");
+    expect(pullTrigger(state, "p3", 13000).ok).toBe(true);
+    expect(p3.alive).toBe(true);
+
+    // Step 3: Shot result finishes -> P4 aims & pulls trigger -> dies
+    expect(advanceResolutionStep(state, state.phaseDeadline!, fixedRng(0))).toBe(true);
+    expect(state.resolution!.currentShooterId).toBe("p4");
+    expect(pullTrigger(state, "p4", 16000).ok).toBe(true);
+    expect(p4.alive).toBe(false);
+
+    expect(state.resolution!.shots.map((s) => s.shooterId)).toEqual(["p2", "p3", "p4"]);
     // P1 did NOT shoot
     expect(p1.revolver.chambersFired).toBe(0);
     expect(p1.alive).toBe(true);
 
-    // P2, P3, P4 all pulled trigger once
-    expect(p2.revolver.chambersFired).toBe(1);
-    expect(p2.alive).toBe(false);
-    expect(p3.revolver.chambersFired).toBe(1);
-    expect(p3.alive).toBe(true);
-    expect(p4.revolver.chambersFired).toBe(1);
-    expect(p4.alive).toBe(false);
-
-    // Advance after resolution -> P3 (first surviving victim) goes first next round!
-    advanceAfterResolution(state, 20000, fixedRng(0));
+    // Final shot result finishes -> automatically advances to next round with P3 (first surviving victim) first!
+    expect(advanceResolutionStep(state, state.phaseDeadline!, fixedRng(0))).toBe(true);
     expect(state.phase).toBe("round_intro");
     expect(state.firstPlayerId).toBe("p3");
+  });
+
+  it("Bot shooter hesitates between 0.1s and 2.0s before pulling the trigger", () => {
+    const state = createInitialRoomState("ROOM10");
+    joinPlayer(state, "p1", "Human", 1000);
+    expect(addBotPlayer(state, "p1", 1100).ok).toBe(true);
+    const bot = state.players.find((p) => p.isBot)!;
+
+    startGame(state, "p1", 2000, fixedRng(0));
+    finishRoundIntro(state, 5000, fixedRng(0));
+
+    // Make bot play a Lie so the bot must shoot itself
+    const wrongRank = TARGET_RANKS.find((r) => r !== state.targetRank)!;
+    bot.hand[0] = { id: `${wrongRank}_S`, kind: "normal", rank: wrongRank, suit: "S" };
+    bot.revolver.bulletChamber = 5;
+    state.turnPlayerId = bot.id;
+
+    playCards(state, bot.id, [bot.hand[0].id], 6000, fixedRng(0));
+    declareDoubt(state, "p1", 7000);
+
+    // Transition from reveal -> awaiting_trigger with rng=0.5 (midway between 100ms and 2000ms)
+    const revealDoneAt = state.phaseDeadline!;
+    expect(advanceResolutionStep(state, revealDoneAt, fixedRng(0.5))).toBe(true);
+    expect(state.resolution!.stage).toBe("awaiting_trigger");
+    expect(state.resolution!.currentShooterId).toBe(bot.id);
+    expect(state.botActionAt).not.toBeNull();
+    const delay = state.botActionAt! - revealDoneAt;
+    expect(delay).toBeGreaterThanOrEqual(BOT_TRIGGER_MIN_MS);
+    expect(delay).toBeLessThanOrEqual(BOT_TRIGGER_MAX_MS);
+
+    // Before delay expires -> bot hasn't fired yet
+    expect(advanceResolutionStep(state, state.botActionAt! - 1, fixedRng(0.5))).toBe(false);
+    expect(bot.revolver.chambersFired).toBe(0);
+
+    // At botActionAt -> bot pulls the trigger!
+    expect(advanceResolutionStep(state, state.botActionAt!, fixedRng(0.5))).toBe(true);
+    expect(state.resolution!.stage).toBe("shot_result");
+    expect(bot.revolver.chambersFired).toBe(1);
   });
 });

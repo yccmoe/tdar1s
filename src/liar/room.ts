@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   addBotPlayer,
-  advanceAfterResolution,
+  advanceResolutionStep,
   chooseBotAction,
   createInitialRoomState,
   declareDoubt,
@@ -11,6 +11,7 @@ import {
   joinPlayer,
   markPlayerDisconnected,
   playCards,
+  pullTrigger,
   removeBotPlayer,
   renamePlayer,
   resetToLobby,
@@ -337,6 +338,9 @@ export class LiarGameRoom extends DurableObject {
       case "doubt":
         result = declareDoubt(state, att.playerId, now);
         break;
+      case "pull_trigger":
+        result = pullTrigger(state, att.playerId, now);
+        break;
       case "rename": {
         const renameRes = renamePlayer(state, att.playerId, msg.name ?? "", now);
         result = renameRes;
@@ -469,13 +473,8 @@ export class LiarGameRoom extends DurableObject {
       changed = true;
     }
 
-    // 3. Resolution animation completion -> next round or finished
-    if (
-      state.phase === "resolving" &&
-      state.phaseDeadline !== null &&
-      state.phaseDeadline <= now
-    ) {
-      advanceAfterResolution(state, now);
+    // 3. Resolution sub-stages: reveal -> awaiting_trigger (bot/human) -> shot_result -> next/end
+    if (state.phase === "resolving" && advanceResolutionStep(state, now)) {
       changed = true;
     }
 

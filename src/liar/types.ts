@@ -50,6 +50,8 @@ export interface ShotOutcome {
   chambersAfter: number;
 }
 
+export type ResolutionStage = "reveal" | "awaiting_trigger" | "shot_result";
+
 export interface ResolutionState {
   challengerId: string;
   accusedId: string;
@@ -60,9 +62,19 @@ export interface ResolutionState {
   isTruth: boolean;
   colorJokerTriggered: boolean;
   devilTriggered: boolean;
-  /** Ordered list of all trigger pulls (1 normally; all alive players except accused in Devil mode) */
+  /** Current sub-stage: card flip reveal -> waiting for trigger pull -> shot outcome */
+  stage: ResolutionStage;
+  /** Ordered list of all shooter IDs (1 normally; all alive players except accused in Devil mode) */
+  shooterQueue: string[];
+  /** Index into shooterQueue currently resolving */
+  currentShotIndex: number;
+  /** Player currently expected to pull the trigger (null during reveal) */
+  currentShooterId: string | null;
+  /** Human auto-pull deadline timestamp (ms) while awaiting_trigger */
+  triggerDeadline: number | null;
+  /** Completed shots so far */
   shots: ShotOutcome[];
-  /** Primary shooter (first entry of shots) kept for convenience */
+  /** Primary / most-recent shooter kept for convenience */
   shooterId: string;
   hit: boolean;
   chambersBefore: number;
@@ -159,6 +171,7 @@ export type ClientMessage =
   | { type: "select_preview"; count: number }
   | { type: "play_cards"; cardIds: string[] }
   | { type: "doubt" }
+  | { type: "pull_trigger" }
   | { type: "rename"; name: string }
   | { type: "rematch" }
   | { type: "ping" };

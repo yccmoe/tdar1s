@@ -22,6 +22,11 @@ export const REVOLVER_CHAMBERS = 6;
 export const ROUND_INTRO_MS = 2100;
 export const DEFAULT_TURN_DURATION_SEC = 20;
 export const DEFAULT_DISCONNECT_GRACE_SEC = 15;
+export const HUMAN_TRIGGER_TIMEOUT_MS = 12_000;
+export const BOT_TRIGGER_MIN_MS = 100;
+export const BOT_TRIGGER_MAX_MS = 2000;
+export const SHOT_RESULT_HIT_MS = 2200;
+export const SHOT_RESULT_SAFE_MS = 1650;
 
 export type RngFn = () => number;
 
@@ -746,7 +751,7 @@ export function declareDoubt(
   return { ok: true };
 }
 
-/** 4.5 Resolve & Russian Roulette Shoot */
+/** 4.5 Resolve & Interactive Russian Roulette Trigger Sequence */
 function executeDoubt(
   state: GameRoomState,
   challengerId: string,
@@ -769,8 +774,8 @@ function executeDoubt(
   const challenger = state.players.find((p) => p.id === challengerId)!;
   const accused = state.players.find((p) => p.id === accusedId)!;
 
-  // Determine who shoots:
-  // - Devil triggered: ALL other alive players at the table pull their trigger once (starting clockwise from challenger)
+  // Determine shooter order (shots are NOT fired until each player pulls the trigger!):
+  // - Devil triggered: ALL other alive players at the table pull their trigger once (clockwise from challenger)
   // - Normal Truth: challenger pulls trigger
   // - Normal Lie: accused pulls trigger
   const shooters: PlayerState[] = [];
@@ -789,25 +794,8 @@ function executeDoubt(
     if (single) shooters.push(single);
   }
 
-  const shots: ShotOutcome[] = [];
-  for (const shooter of shooters) {
-    const chambersBefore = shooter.revolver.chambersFired;
-    const hit = chambersBefore === shooter.revolver.bulletChamber;
-    shooter.revolver.chambersFired = Math.min(REVOLVER_CHAMBERS, chambersBefore + 1);
-    if (hit) {
-      shooter.alive = false;
-      shooter.roundStatus = "dead";
-    }
-    shots.push({
-      shooterId: shooter.id,
-      hit,
-      chambersBefore,
-      chambersAfter: shooter.revolver.chambersFired,
-    });
-  }
-
-  const primaryShot = shots[0];
-  const anyHit = shots.some((s) => s.hit);
+  const primaryShooter = shooters[0];
+  const shooterQueue = shooters.map((s) => s.id);
 
   const resolution: ResolutionState = {
     challengerId,
@@ -819,11 +807,16 @@ function executeDoubt(
     isTruth,
     colorJokerTriggered,
     devilTriggered,
-    shots,
-    shooterId: primaryShot.shooterId,
-    hit: primaryShot.hit,
-    chambersBefore: primaryShot.chambersBefore,
-    chambersAfter: primaryShot.chambersAfter,
+    stage: "reveal",
+    shooterQueue,
+    currentShotIndex: 0,
+    currentShooterId: null,
+    triggerDeadline: null,
+    shots: [],
+    shooterId: primaryShooter.id,
+    hit: false,
+    chambersBefore: primaryShooter.revolver.chambersFired,
+    chambersAfter: primaryShooter.revolver.chambersFired,
     startedAt: now,
   };
 
@@ -833,14 +826,8 @@ function executeDoubt(
   state.botActionAt = null;
   state.pendingBotCardIds = null;
 
-  // Duration allows client to play: spotlight + sequential flips + verdict + each victim's shot/confetti
-  const shotsDurationMs =
-    shots.length === 1
-      ? anyHit
-        ? 2300
-        : 1700
-      : shots.reduce((acc, s) => acc + (s.hit ? 1950 : 1550), 600);
-  const revealDurationMs = 900 + revealedCards.length * 580 + 1300 + shotsDurationMs;
+  // Allow client to play card flips + verdict stamp before entering interactive trigger pull
+  const revealDurationMs = 520 + revealedCards.length * 560 + 950;
   state.phaseDeadline = now + revealDurationMs;
 
   const prefix = devilTriggered
@@ -858,6 +845,140 @@ function executeDoubt(
     "danger",
     now
   );
+}
+
+/** Move resolution into awaiting_trigger for the next queued shooter */
+export function beginShooterAim(
+  state: GameRoomState,
+  now: number,
+  rng: RngFn = cryptoRng
+): void {
+  if (state.phase !== "resolving" || !state.resolution) return;
+  const res = state.resolution;
+
+  // Skip any queued shooter who is no longer alive (e.g. disconnected/eliminated mid-sequence)
+  while (res.currentShotIndex < res.shooterQueue.length) {
+    const candidateId = res.shooterQueue[res.currentShotIndex];
+    const candidate = state.players.find((p) => p.id === candidateId);
+    if (candidate && candidate.alive) {
+      res.stage = "awaiting_trigger";
+      res.currentShooterId = candidate.id;
+      res.shooterId = candidate.id;
+      res.chambersBefore = candidate.revolver.chambersFired;
+      res.chambersAfter = candidate.revolver.chambersFired;
+      res.hit = false;
+
+      if (candidate.isBot) {
+        // Bot hesitates realistically for 0.1s ~ 2.0s before pulling the trigger
+        const delayMs =
+          BOT_TRIGGER_MIN_MS + Math.floor(rng() * (BOT_TRIGGER_MAX_MS - BOT_TRIGGER_MIN_MS));
+        state.botActionAt = now + delayMs;
+        res.triggerDeadline = null;
+        state.phaseDeadline = null;
+      } else {
+        const timeoutMs = candidate.connected ? HUMAN_TRIGGER_TIMEOUT_MS : 1200;
+        res.triggerDeadline = now + timeoutMs;
+        state.phaseDeadline = res.triggerDeadline;
+        state.botActionAt = null;
+      }
+      return;
+    }
+    res.currentShotIndex += 1;
+  }
+
+  // No remaining alive shooters in queue -> finish resolution
+  advanceAfterResolution(state, now, rng);
+}
+
+/** Fire the current shooter's revolver (triggered by human button click, timeout, or bot alarm) */
+export function pullTrigger(
+  state: GameRoomState,
+  playerId: string,
+  now: number
+): { ok: boolean; error?: string } {
+  if (state.phase !== "resolving" || !state.resolution || state.resolution.stage !== "awaiting_trigger") {
+    return { ok: false, error: STRINGS.errors.cannotPullTrigger };
+  }
+  const res = state.resolution;
+  if (res.currentShooterId !== playerId) {
+    return { ok: false, error: STRINGS.errors.notYourTrigger };
+  }
+  const shooter = state.players.find((p) => p.id === playerId);
+  if (!shooter) {
+    return { ok: false, error: STRINGS.errors.playerNotFound };
+  }
+
+  const chambersBefore = shooter.revolver.chambersFired;
+  const hit = chambersBefore === shooter.revolver.bulletChamber;
+  shooter.revolver.chambersFired = Math.min(REVOLVER_CHAMBERS, chambersBefore + 1);
+  if (hit) {
+    shooter.alive = false;
+    shooter.roundStatus = "dead";
+  }
+
+  const outcome: ShotOutcome = {
+    shooterId: shooter.id,
+    hit,
+    chambersBefore,
+    chambersAfter: shooter.revolver.chambersFired,
+  };
+  res.shots.push(outcome);
+  res.stage = "shot_result";
+  res.shooterId = shooter.id;
+  res.hit = hit;
+  res.chambersBefore = chambersBefore;
+  res.chambersAfter = shooter.revolver.chambersFired;
+  res.triggerDeadline = null;
+
+  state.botActionAt = null;
+  state.phaseDeadline = now + (hit ? SHOT_RESULT_HIT_MS : SHOT_RESULT_SAFE_MS);
+  return { ok: true };
+}
+
+/** Advance resolving sub-stages on alarm tick (reveal -> awaiting_trigger -> shot_result -> next/end) */
+export function advanceResolutionStep(
+  state: GameRoomState,
+  now: number,
+  rng: RngFn = cryptoRng
+): boolean {
+  if (state.phase !== "resolving" || !state.resolution) return false;
+  const res = state.resolution;
+
+  if (res.stage === "reveal") {
+    if (state.phaseDeadline !== null && state.phaseDeadline <= now) {
+      beginShooterAim(state, now, rng);
+      return true;
+    }
+    return false;
+  }
+
+  if (res.stage === "awaiting_trigger" && res.currentShooterId) {
+    const shooter = state.players.find((p) => p.id === res.currentShooterId);
+    if (shooter?.isBot && state.botActionAt !== null && state.botActionAt <= now) {
+      pullTrigger(state, shooter.id, now);
+      return true;
+    }
+    if (!shooter?.isBot && res.triggerDeadline !== null && res.triggerDeadline <= now) {
+      pullTrigger(state, res.currentShooterId, now);
+      return true;
+    }
+    return false;
+  }
+
+  if (res.stage === "shot_result") {
+    if (state.phaseDeadline !== null && state.phaseDeadline <= now) {
+      res.currentShotIndex += 1;
+      if (res.currentShotIndex < res.shooterQueue.length) {
+        beginShooterAim(state, now, rng);
+      } else {
+        advanceAfterResolution(state, now, rng);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  return false;
 }
 
 /** 4.6 Round End -> Winner check or next Round Start */
@@ -1198,7 +1319,14 @@ export function serializeRoomForPlayer(
     turnPlayerId: state.turnPlayerId,
     turnDeadline: state.turnDeadline,
     phaseDeadline: state.phaseDeadline,
-    resolution: state.resolution ? { ...state.resolution } : null,
+    resolution: state.resolution
+      ? {
+          ...state.resolution,
+          revealedCards: [...state.resolution.revealedCards],
+          shooterQueue: [...state.resolution.shooterQueue],
+          shots: state.resolution.shots.map((s) => ({ ...s })),
+        }
+      : null,
     winnerId: state.winnerId,
     lastNotice: state.lastNotice ? { ...state.lastNotice } : null,
     serverNow: now,
