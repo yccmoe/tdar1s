@@ -6,6 +6,7 @@ import type {
   PlayerState,
   ResolutionState,
   RoomNotice,
+  ShotOutcome,
   Suit,
   TargetRank,
 } from "./types";
@@ -147,22 +148,26 @@ function scheduleBotIfNeeded(state: GameRoomState, now: number, rng: RngFn): voi
   }
 }
 
-/** 3. Truth / Lie judgment with Differential (default) and Classic Joker modes */
+/** 3. Truth / Lie judgment with Differential (default), Classic, and Devil Joker modes */
 export function evaluatePlay(
   cards: readonly Card[],
   targetRank: TargetRank,
   jokerMode: JokerMode
-): { isTruth: boolean; colorJokerTriggered: boolean } {
+): { isTruth: boolean; colorJokerTriggered: boolean; devilTriggered: boolean } {
   if (cards.length === 0) {
-    return { isTruth: false, colorJokerTriggered: false };
+    return { isTruth: false, colorJokerTriggered: false, devilTriggered: false };
   }
 
   const hasColorJoker = cards.some((c) => c.kind === "joker_color");
-  if (jokerMode === "differential" && hasColorJoker) {
+  if ((jokerMode === "differential" || jokerMode === "devil") && hasColorJoker) {
     const hadNonTargetNormal = cards.some(
       (c) => c.kind === "normal" && c.rank !== targetRank
     );
-    return { isTruth: true, colorJokerTriggered: hadNonTargetNormal };
+    return {
+      isTruth: true,
+      colorJokerTriggered: hadNonTargetNormal,
+      devilTriggered: jokerMode === "devil",
+    };
   }
 
   const allValid = cards.every((c) => {
@@ -170,7 +175,7 @@ export function evaluatePlay(
     return c.rank === targetRank;
   });
 
-  return { isTruth: allValid, colorJokerTriggered: false };
+  return { isTruth: allValid, colorJokerTriggered: false, devilTriggered: false };
 }
 
 export function joinPlayer(
@@ -330,6 +335,35 @@ export function removeBotPlayer(
   return { ok: true };
 }
 
+export function shuffleLobbySeats(
+  state: GameRoomState,
+  requesterId: string,
+  now: number,
+  rng: RngFn = cryptoRng
+): { ok: boolean; error?: string } {
+  if (state.phase !== "lobby") {
+    return { ok: false, error: "대기실에서만 자리를 바꿀 수 있습니다." };
+  }
+  if (state.hostId !== requesterId) {
+    return { ok: false, error: "방장만 자리를 바꿀 수 있습니다." };
+  }
+  if (state.players.length < MIN_PLAYERS) {
+    return { ok: false, error: "2명 이상일 때 자리를 섞을 수 있습니다." };
+  }
+
+  const prevOrder = state.players.map((p) => p.id).join(",");
+  let nextPlayers = shuffle(state.players, rng);
+  // Try a few times so the visible order actually changes when >= 2 players
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (nextPlayers.map((p) => p.id).join(",") !== prevOrder) break;
+    nextPlayers = shuffle(state.players, rng);
+  }
+  state.players = nextPlayers;
+  reindexSeats(state);
+  pushNotice(state, "🔀 테이블 좌석을 무작위로 섞었습니다!", "info", now);
+  return { ok: true };
+}
+
 export function updateRoomSettings(
   state: GameRoomState,
   requesterId: string,
@@ -342,16 +376,20 @@ export function updateRoomSettings(
   if (state.hostId !== requesterId) {
     return { ok: false, error: "방장만 규칙을 변경할 수 있습니다." };
   }
-  if (patch.jokerMode && (patch.jokerMode === "differential" || patch.jokerMode === "classic")) {
+  if (
+    patch.jokerMode &&
+    (patch.jokerMode === "differential" ||
+      patch.jokerMode === "classic" ||
+      patch.jokerMode === "devil")
+  ) {
     state.settings.jokerMode = patch.jokerMode;
-    pushNotice(
-      state,
+    const modeLabel =
       patch.jokerMode === "differential"
         ? "조커 규칙: 차등형 (컬러 조커 포함 시 전체 참)"
-        : "조커 규칙: 정통형 (모든 조커 1장만 참)",
-      "info",
-      now
-    );
+        : patch.jokerMode === "classic"
+          ? "조커 규칙: 정통형 (모든 조커 1장만 참)"
+          : "😈 데빌 모드: 컬러 조커가 악마 카드! 공개 시 무조건 참 + 제출자 외 전원 방아쇠 사격!";
+    pushNotice(state, modeLabel, patch.jokerMode === "devil" ? "danger" : "info", now);
   }
   if (patch.turnDurationSec !== undefined) {
     const clamped = Math.max(15, Math.min(30, Math.round(patch.turnDurationSec)));
@@ -380,8 +418,7 @@ export function startGame(
     return { ok: false, error: `최대 ${MAX_PLAYERS}명까지 가능합니다.` };
   }
 
-  // Shuffle seat order clockwise on game init
-  state.players = shuffle(state.players, rng);
+  // Keep the lobby seat order (use '자리바꾸기' in lobby to randomize seating)
   reindexSeats(state);
 
   // Give each player a fresh 6-chamber revolver with 1 random live bullet
@@ -702,25 +739,54 @@ function executeDoubt(
 
   const accusedId = state.lastPlay.playerId;
   const revealedCards = [...state.lastPlay.cards];
-  const { isTruth, colorJokerTriggered } = evaluatePlay(
+  const { isTruth, colorJokerTriggered, devilTriggered } = evaluatePlay(
     revealedCards,
     state.targetRank,
     state.settings.jokerMode
   );
 
-  const shooterId = isTruth ? challengerId : accusedId;
-  const shooter = state.players.find((p) => p.id === shooterId)!;
   const challenger = state.players.find((p) => p.id === challengerId)!;
   const accused = state.players.find((p) => p.id === accusedId)!;
 
-  const chambersBefore = shooter.revolver.chambersFired;
-  const hit = chambersBefore === shooter.revolver.bulletChamber;
-  shooter.revolver.chambersFired = Math.min(REVOLVER_CHAMBERS, chambersBefore + 1);
-
-  if (hit) {
-    shooter.alive = false;
-    shooter.roundStatus = "dead";
+  // Determine who shoots:
+  // - Devil triggered: ALL other alive players at the table pull their trigger once (starting clockwise from challenger)
+  // - Normal Truth: challenger pulls trigger
+  // - Normal Lie: accused pulls trigger
+  const shooters: PlayerState[] = [];
+  if (devilTriggered) {
+    const total = state.players.length;
+    for (let offset = 0; offset < total; offset++) {
+      const idx = (challenger.seatIndex + offset) % total;
+      const candidate = state.players[idx];
+      if (candidate && candidate.alive && candidate.id !== accusedId) {
+        shooters.push(candidate);
+      }
+    }
+  } else {
+    const singleId = isTruth ? challengerId : accusedId;
+    const single = state.players.find((p) => p.id === singleId);
+    if (single) shooters.push(single);
   }
+
+  const shots: ShotOutcome[] = [];
+  for (const shooter of shooters) {
+    const chambersBefore = shooter.revolver.chambersFired;
+    const hit = chambersBefore === shooter.revolver.bulletChamber;
+    shooter.revolver.chambersFired = Math.min(REVOLVER_CHAMBERS, chambersBefore + 1);
+    if (hit) {
+      shooter.alive = false;
+      shooter.roundStatus = "dead";
+    }
+    shots.push({
+      shooterId: shooter.id,
+      hit,
+      chambersBefore,
+      chambersAfter: shooter.revolver.chambersFired,
+    });
+  }
+
+  const primaryShot = shots[0];
+  const anyHit = shots.some((s) => s.hit);
 
   const resolution: ResolutionState = {
     challengerId,
@@ -731,10 +797,12 @@ function executeDoubt(
     jokerMode: state.settings.jokerMode,
     isTruth,
     colorJokerTriggered,
-    shooterId,
-    hit,
-    chambersBefore,
-    chambersAfter: shooter.revolver.chambersFired,
+    devilTriggered,
+    shots,
+    shooterId: primaryShot.shooterId,
+    hit: primaryShot.hit,
+    chambersBefore: primaryShot.chambersBefore,
+    chambersAfter: primaryShot.chambersAfter,
     startedAt: now,
   };
 
@@ -742,12 +810,23 @@ function executeDoubt(
   state.resolution = resolution;
   state.turnDeadline = null;
   state.botActionAt = null;
+  state.pendingBotCardIds = null;
 
-  // Duration allows client to play: spotlight + sequential flips + verdict + shot/confetti
-  const revealDurationMs = 900 + revealedCards.length * 580 + 1300 + (hit ? 2300 : 1700);
+  // Duration allows client to play: spotlight + sequential flips + verdict + each victim's shot/confetti
+  const shotsDurationMs =
+    shots.length === 1
+      ? anyHit
+        ? 2300
+        : 1700
+      : shots.reduce((acc, s) => acc + (s.hit ? 1950 : 1550), 600);
+  const revealDurationMs = 900 + revealedCards.length * 580 + 1300 + shotsDurationMs;
   state.phaseDeadline = now + revealDurationMs;
 
-  const prefix = forced ? "⚡ 강제 검증 발동! " : "🚨 거짓말 선언! ";
+  const prefix = devilTriggered
+    ? "😈 악마 발동! "
+    : forced
+      ? "⚡ 강제 검증 발동! "
+      : "🚨 거짓말 선언! ";
   pushNotice(
     state,
     `${prefix}${challenger.name} 님이 ${accused.name} 님의 카드를 검증합니다.`,
@@ -772,6 +851,7 @@ export function advanceAfterResolution(
     state.turnDeadline = null;
     state.phaseDeadline = null;
     state.botActionAt = null;
+    state.pendingBotCardIds = null;
 
     const winner = alivePlayers[0];
     if (winner) {
@@ -780,15 +860,30 @@ export function advanceAfterResolution(
     return;
   }
 
-  const shooter = state.players.find((p) => p.id === state.resolution!.shooterId);
   let nextFirst: PlayerState | null = null;
 
-  if (shooter && shooter.alive && !state.resolution.hit) {
-    // Shooter survived -> shooter goes first next round
-    nextFirst = shooter;
-  } else if (shooter) {
-    // Shooter died -> next alive player clockwise from dead shooter goes first
-    nextFirst = getNextClockwisePlayer(state, shooter.seatIndex, (p) => p.alive);
+  if (state.resolution.devilTriggered) {
+    // First surviving victim of the Devil shot starts next round, else next clockwise alive from accused
+    const survivingVictim = state.resolution.shots
+      .map((s) => state.players.find((p) => p.id === s.shooterId))
+      .find((p): p is PlayerState => Boolean(p && p.alive));
+    if (survivingVictim) {
+      nextFirst = survivingVictim;
+    } else {
+      const accused = state.players.find((p) => p.id === state.resolution!.accusedId);
+      nextFirst = accused
+        ? getNextClockwisePlayer(state, accused.seatIndex, (p) => p.alive)
+        : alivePlayers[0];
+    }
+  } else {
+    const shooter = state.players.find((p) => p.id === state.resolution!.shooterId);
+    if (shooter && shooter.alive && !state.resolution.hit) {
+      // Shooter survived -> shooter goes first next round
+      nextFirst = shooter;
+    } else if (shooter) {
+      // Shooter died -> next alive player clockwise from dead shooter goes first
+      nextFirst = getNextClockwisePlayer(state, shooter.seatIndex, (p) => p.alive);
+    }
   }
 
   startNewRound(state, (nextFirst ?? alivePlayers[0]).id, now, rng);
@@ -981,12 +1076,12 @@ export function chooseBotAction(
     (c) => c.kind === "normal" && c.rank !== targetRank
   );
 
-  // Clever differential mode play: bundle Color Joker with 1-2 junk cards!
+  // Clever differential / devil mode play: bundle Color Joker (Devil) with 1-2 junk cards!
   if (
-    state.settings.jokerMode === "differential" &&
+    (state.settings.jokerMode === "differential" || state.settings.jokerMode === "devil") &&
     colorJokers.length > 0 &&
     junk.length > 0 &&
-    rng() < 0.75
+    rng() < 0.78
   ) {
     const toBundle = junk.slice(0, Math.min(2, junk.length));
     return {

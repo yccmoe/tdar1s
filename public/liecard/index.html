@@ -61,28 +61,25 @@
 
         <!-- Center Felt Table -->
         <section class="table-center" aria-label="테이블 중앙">
-          <div id="table-notice" class="table-notice">
-            거짓말 카드 테이블에 오신 것을 환영합니다.
-          </div>
+          <div id="table-notice" class="table-notice hidden"></div>
 
           <div class="table-board-row">
             <!-- Target Card Signboard (UI 표지판 — 22장 덱 비차감) -->
             <div class="target-plaque-wrap">
               <div id="target-plaque" class="target-plaque">
                 <div class="target-plaque-face">
-                  <span class="plaque-label">목표 숫자</span>
+                  <span class="plaque-label">목표</span>
                   <span id="plaque-rank" class="plaque-rank">?</span>
-                  <span class="plaque-sub">22장 고정 덱</span>
                 </div>
               </div>
             </div>
 
-            <!-- Face-Down Submitted Card Pile -->
+            <!-- Face-Down Submitted Card Pile (Half-Overlapped Visual Spread) -->
             <div class="pile-zone">
               <div id="pile-stack" class="pile-stack">
-                <div class="pile-placeholder">첫 턴<br />카드 제출</div>
+                <div class="pile-placeholder"></div>
               </div>
-              <div id="pile-claim" class="pile-claim">게임 준비 중</div>
+              <div id="pile-claim" class="pile-claim hidden"></div>
             </div>
 
             <!-- Realistic Tabletop Revolver (Interactive Doubt Trigger on Felt) -->
@@ -317,10 +314,11 @@
 
           <div class="settings-box">
             <div class="setting-row">
-              <span class="setting-label">조커 판정 규칙</span>
+              <span class="setting-label">조커 모드</span>
               <div class="segmented">
                 <button id="btn-joker-diff" type="button" class="active">차등형</button>
                 <button id="btn-joker-classic" type="button">정통형</button>
+                <button id="btn-joker-devil" type="button">데빌 😈</button>
               </div>
             </div>
             <div id="joker-desc" class="setting-desc">
@@ -337,12 +335,15 @@
           </div>
 
           <div class="lobby-footer">
-            <div class="lobby-row-btns">
+            <div class="lobby-row-btns lobby-row-3">
               <button id="btn-add-bot" type="button" class="btn btn-secondary">
                 + AI 추가
               </button>
+              <button id="btn-shuffle-seats" type="button" class="btn btn-secondary" disabled>
+                🔀 자리바꾸기
+              </button>
               <button id="btn-copy-invite" type="button" class="btn btn-secondary">
-                초대 링크 복사
+                링크 복사
               </button>
             </div>
             <button id="btn-start-game" type="button" class="btn btn-primary" disabled>
@@ -434,9 +435,10 @@
               <strong>턴 행동</strong>: 빈 테이블에선 1~3장 제출만 가능. 이전 제출이 있으면 <strong>1~3장 추가 제출</strong> 또는 <strong>테이블 위 리볼버를 클릭해 거짓말 선언</strong> 중 선택합니다.
             </li>
             <li>
-              <strong>조커 규칙</strong>:
-              <em>차등형(기본)</em>은 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정하며, 흑백 조커는 1장만 참입니다.
-              <em>정통형</em>은 두 조커 모두 1장만 참입니다.
+              <strong>조커 모드</strong>:
+              <em>차등형</em>은 컬러 조커 포함 시 함께 낸 일반 카드까지 전부 참(흑백 조커는 1장만 참).
+              <em>정통형</em>은 두 조커 모두 1장만 참.
+              <em>데빌 😈</em>은 컬러 조커가 <strong>악마 카드</strong>가 되어, 공개 시 무조건 참이며 <strong>제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!</strong>
             </li>
             <li>
               <strong>강제 검증</strong>: 손패를 쥔 진행 중 플레이어가 2명 남았을 때 1명이 마지막 카드를 내면, 남은 1명이 자동으로 거짓말을 검증합니다.
@@ -453,6 +455,19 @@
           >
             확인
           </button>
+        </div>
+      </div>
+
+      <!-- 7. Permanent Session Terminated Overlay (No Reconnect) -->
+      <div id="terminated-overlay" class="overlay terminated-overlay hidden">
+        <div class="panel" style="max-width: 360px; text-align: center">
+          <div style="font-size: 2.3rem; margin-bottom: 8px">🔌</div>
+          <div class="panel-subtitle">SESSION CLOSED</div>
+          <h2 class="panel-title" style="margin-bottom: 10px">연결이 폐기되었습니다</h2>
+          <p id="terminated-reason" class="terminated-reason">
+            다른 창 또는 기기에서 새로 접속하여 이전 연결이 자동으로 종료되었습니다.
+          </p>
+          <p class="terminated-hint">이 창은 더 이상 복구되지 않습니다. 창을 닫아 주세요.</p>
         </div>
       </div>
     </div>

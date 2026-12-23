@@ -9,7 +9,7 @@ export interface Card {
   suit?: Suit;
 }
 
-export type JokerMode = "differential" | "classic";
+export type JokerMode = "differential" | "classic" | "devil";
 export type RoundStatus = "active" | "escaped" | "dead";
 export type GamePhase = "lobby" | "round_intro" | "playing" | "resolving" | "finished";
 
@@ -43,6 +43,13 @@ export interface LastPlay {
   autoPlayed: boolean;
 }
 
+export interface ShotOutcome {
+  shooterId: string;
+  hit: boolean;
+  chambersBefore: number;
+  chambersAfter: number;
+}
+
 export interface ResolutionState {
   challengerId: string;
   accusedId: string;
@@ -52,6 +59,10 @@ export interface ResolutionState {
   jokerMode: JokerMode;
   isTruth: boolean;
   colorJokerTriggered: boolean;
+  devilTriggered: boolean;
+  /** Ordered list of all trigger pulls (1 normally; all alive players except accused in Devil mode) */
+  shots: ShotOutcome[];
+  /** Primary shooter (first entry of shots) kept for convenience */
   shooterId: string;
   hit: boolean;
   chambersBefore: number;
@@ -141,6 +152,7 @@ export type ClientMessage =
   | { type: "update_settings"; jokerMode?: JokerMode; turnDurationSec?: number }
   | { type: "add_bot" }
   | { type: "remove_bot"; botId: string }
+  | { type: "shuffle_seats" }
   | { type: "start_game" }
   | { type: "select_preview"; count: number }
   | { type: "play_cards"; cardIds: string[] }
@@ -152,4 +164,5 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "state"; state: ClientGameSnapshot }
   | { type: "error"; message: string }
+  | { type: "kicked"; reason: string }
   | { type: "pong"; serverNow: number };

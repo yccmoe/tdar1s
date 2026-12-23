@@ -16,6 +16,7 @@ import {
   resetToLobby,
   serializeRoomForPlayer,
   setSelectionPreview,
+  shuffleLobbySeats,
   startGame,
   updateRoomSettings,
 } from "./engine";
@@ -25,12 +26,33 @@ interface SocketAttachment {
   playerId: string;
   name: string;
   roomId: string;
+  tabId: string;
+  tabTs: number;
+}
+
+interface ActiveSessionMeta {
+  tabId: string;
+  createdAt: number;
 }
 
 const STORAGE_KEY = "liar_room_state_v1";
+const SESSIONS_KEY = "liar_active_sessions_v1";
 
 export class LiarGameRoom extends DurableObject {
   private stateCache: GameRoomState | null = null;
+  private sessionsCache: Record<string, ActiveSessionMeta> | null = null;
+
+  private async loadSessions(): Promise<Record<string, ActiveSessionMeta>> {
+    if (this.sessionsCache) return this.sessionsCache;
+    const stored = await this.ctx.storage.get<Record<string, ActiveSessionMeta>>(SESSIONS_KEY);
+    this.sessionsCache = stored ?? {};
+    return this.sessionsCache;
+  }
+
+  private async saveSessions(sessions: Record<string, ActiveSessionMeta>): Promise<void> {
+    this.sessionsCache = sessions;
+    await this.ctx.storage.put(SESSIONS_KEY, sessions);
+  }
 
   private async loadState(roomIdHint?: string): Promise<GameRoomState> {
     if (this.stateCache) {
@@ -102,6 +124,20 @@ export class LiarGameRoom extends DurableObject {
     }
   }
 
+  private kickSocket(ws: WebSocket, code: number, reason: string): void {
+    const payload: ServerMessage = { type: "kicked", reason };
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Ignore send error
+    }
+    try {
+      ws.close(code, "superseded");
+    } catch {
+      // Ignore close error
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
@@ -120,23 +156,49 @@ export class LiarGameRoom extends DurableObject {
     const roomId = url.searchParams.get("room") ?? "ROOM";
     const playerId = url.searchParams.get("playerId") ?? "";
     const playerName = url.searchParams.get("playerName") ?? "용사";
+    const tabId = (url.searchParams.get("tabId") ?? "").slice(0, 64) || crypto.randomUUID();
+    const rawTabTs = Number(url.searchParams.get("tabTs") ?? "0");
+    const now = Date.now();
+    const tabTs = Number.isFinite(rawTabTs) && rawTabTs > 0 ? rawTabTs : now;
 
     if (!playerId) {
       return new Response("Missing playerId", { status: 400 });
     }
 
-    const now = Date.now();
     const state = await this.loadState(roomId);
+    const sessions = await this.loadSessions();
+    const existingSession = sessions[playerId];
 
-    // Close any previous socket belonging to the exact same player (e.g. tab refresh)
+    // Stale tab attempting to reconnect after a newer tab already took over -> permanently reject!
+    if (
+      existingSession &&
+      existingSession.tabId !== tabId &&
+      tabTs < existingSession.createdAt
+    ) {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      this.kickSocket(
+        server,
+        4001,
+        "다른 창에서 새로 접속하여 이전 연결이 자동 폐기되었습니다."
+      );
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // Record this tab as the latest authoritative session for playerId
+    sessions[playerId] = { tabId, createdAt: tabTs };
+    await this.saveSessions(sessions);
+
+    // Permanently evict any older socket belonging to the exact same player
     for (const existingWs of this.ctx.getWebSockets()) {
       const att = existingWs.deserializeAttachment() as SocketAttachment | null;
       if (att?.playerId === playerId) {
-        try {
-          existingWs.close(4000, "reconnected");
-        } catch {
-          // Ignore
-        }
+        this.kickSocket(
+          existingWs,
+          4000,
+          "다른 창 또는 기기에서 새로 접속하여 이 연결이 폐기되었습니다."
+        );
       }
     }
 
@@ -148,6 +210,8 @@ export class LiarGameRoom extends DurableObject {
       playerId,
       name: playerName,
       roomId: state.roomId,
+      tabId,
+      tabTs,
     };
     server.serializeAttachment(attachment);
 
@@ -191,6 +255,18 @@ export class LiarGameRoom extends DurableObject {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!att?.playerId) return;
 
+    // Extra guard: if a stale socket somehow sends a command, kick it immediately
+    const sessions = await this.loadSessions();
+    const active = sessions[att.playerId];
+    if (active && active.tabId !== att.tabId) {
+      this.kickSocket(
+        ws,
+        4001,
+        "다른 창에서 새로 접속하여 이 연결이 폐기되었습니다."
+      );
+      return;
+    }
+
     const now = Date.now();
     const state = await this.loadState(att.roomId);
 
@@ -219,6 +295,9 @@ export class LiarGameRoom extends DurableObject {
         break;
       case "remove_bot":
         result = removeBotPlayer(state, att.playerId, msg.botId, now);
+        break;
+      case "shuffle_seats":
+        result = shuffleLobbySeats(state, att.playerId, now);
         break;
       case "start_game":
         result = startGame(state, att.playerId, now);

@@ -16,6 +16,7 @@ import {
   serializeRoomForPlayer,
   renamePlayer,
   setSelectionPreview,
+  shuffleLobbySeats,
   TARGET_RANKS,
 } from "../src/liar/engine";
 import type { Card } from "../src/liar/types";
@@ -41,7 +42,7 @@ describe("Liar's Card Engine", () => {
     expect(new Set(deck.map((c) => c.id)).size).toBe(22);
   });
 
-  it("3. evaluates Truth/Lie properly in Differential vs Classic Joker modes", () => {
+  it("3. evaluates Truth/Lie properly in Differential, Classic, and Devil Joker modes", () => {
     const targetK: Card = { id: "K_S", kind: "normal", rank: "K", suit: "S" };
     const wrongQ: Card = { id: "Q_H", kind: "normal", rank: "Q", suit: "H" };
     const bwJoker: Card = { id: "JOKER_BW", kind: "joker_bw" };
@@ -51,32 +52,51 @@ describe("Liar's Card Engine", () => {
     expect(evaluatePlay([targetK, bwJoker], "K", "differential")).toEqual({
       isTruth: true,
       colorJokerTriggered: false,
+      devilTriggered: false,
     });
     expect(evaluatePlay([wrongQ, bwJoker], "K", "differential")).toEqual({
       isTruth: false,
       colorJokerTriggered: false,
+      devilTriggered: false,
     });
     expect(evaluatePlay([wrongQ, colorJoker], "K", "differential")).toEqual({
       isTruth: true,
       colorJokerTriggered: true,
+      devilTriggered: false,
     });
     expect(evaluatePlay([targetK, colorJoker], "K", "differential")).toEqual({
       isTruth: true,
       colorJokerTriggered: false,
+      devilTriggered: false,
     });
 
     // Classic mode (option toggle)
     expect(evaluatePlay([wrongQ, colorJoker], "K", "classic")).toEqual({
       isTruth: false,
       colorJokerTriggered: false,
+      devilTriggered: false,
     });
     expect(evaluatePlay([targetK, colorJoker], "K", "classic")).toEqual({
       isTruth: true,
       colorJokerTriggered: false,
+      devilTriggered: false,
     });
     expect(evaluatePlay([bwJoker, colorJoker], "K", "classic")).toEqual({
       isTruth: true,
       colorJokerTriggered: false,
+      devilTriggered: false,
+    });
+
+    // Devil mode (Color Joker = Devil -> always Truth + devilTriggered)
+    expect(evaluatePlay([wrongQ, colorJoker], "K", "devil")).toEqual({
+      isTruth: true,
+      colorJokerTriggered: true,
+      devilTriggered: true,
+    });
+    expect(evaluatePlay([wrongQ, bwJoker], "K", "devil")).toEqual({
+      isTruth: false,
+      colorJokerTriggered: false,
+      devilTriggered: false,
     });
   });
 
@@ -340,5 +360,77 @@ describe("Liar's Card Engine", () => {
     const activePlayer = state.players.find((p) => p.id === turnId)!;
     playCards(state, turnId, [activePlayer.hand[0].id], 7000, fixedRng(0));
     expect(activePlayer.selectedCount).toBe(0);
+  });
+
+  it("shuffles human and bot seats in lobby and preserves seat order on game start", () => {
+    const state = createInitialRoomState("ROOM8");
+    joinPlayer(state, "p1", "Alice", 1000);
+    joinPlayer(state, "p2", "Bob", 1000);
+    joinPlayer(state, "p3", "Charlie", 1000);
+
+    const before = state.players.map((p) => p.id).join(",");
+    const res = shuffleLobbySeats(state, "p1", 1500, fixedRng(0));
+    expect(res.ok).toBe(true);
+    const after = state.players.map((p) => p.id).join(",");
+    expect(after).not.toBe(before);
+    expect(state.players.map((p) => p.seatIndex)).toEqual([0, 1, 2]);
+
+    // startGame preserves the arranged lobby seat order
+    startGame(state, "p1", 2000, fixedRng(0));
+    expect(state.players.map((p) => p.id).join(",")).toBe(after);
+  });
+
+  it("Devil mode: forces ALL other alive players to pull the trigger once when Devil card is doubted", () => {
+    const state = createInitialRoomState("ROOM9");
+    joinPlayer(state, "p1", "P1", 1000);
+    joinPlayer(state, "p2", "P2", 1000);
+    joinPlayer(state, "p3", "P3", 1000);
+    joinPlayer(state, "p4", "P4", 1000);
+
+    expect(updateRoomSettings(state, "p1", { jokerMode: "devil" }, 1500).ok).toBe(true);
+    startGame(state, "p1", 2000, fixedRng(0));
+    finishRoundIntro(state, 5000, fixedRng(0));
+
+    const p1 = state.players.find((p) => p.id === "p1")!;
+    const p2 = state.players.find((p) => p.id === "p2")!;
+    const p3 = state.players.find((p) => p.id === "p3")!;
+    const p4 = state.players.find((p) => p.id === "p4")!;
+
+    // Set bullet chambers: P2 dies (0), P3 survives (3), P4 dies (0)
+    p1.revolver.bulletChamber = 0;
+    p2.revolver.bulletChamber = 0;
+    p3.revolver.bulletChamber = 3;
+    p4.revolver.bulletChamber = 0;
+
+    // P1 plays Color Joker (Devil) + wrong rank card
+    const wrongRank = TARGET_RANKS.find((r) => r !== state.targetRank)!;
+    p1.hand[0] = { id: "JOKER_COLOR", kind: "joker_color" };
+    p1.hand[1] = { id: `${wrongRank}_S`, kind: "normal", rank: wrongRank, suit: "S" };
+    state.turnPlayerId = "p1";
+
+    playCards(state, "p1", ["JOKER_COLOR", `${wrongRank}_S`], 6000, fixedRng(0));
+    declareDoubt(state, "p2", 7000);
+
+    expect(state.phase).toBe("resolving");
+    expect(state.resolution!.isTruth).toBe(true);
+    expect(state.resolution!.devilTriggered).toBe(true);
+    expect(state.resolution!.shots.map((s) => s.shooterId)).toEqual(["p2", "p3", "p4"]);
+
+    // P1 did NOT shoot
+    expect(p1.revolver.chambersFired).toBe(0);
+    expect(p1.alive).toBe(true);
+
+    // P2, P3, P4 all pulled trigger once
+    expect(p2.revolver.chambersFired).toBe(1);
+    expect(p2.alive).toBe(false);
+    expect(p3.revolver.chambersFired).toBe(1);
+    expect(p3.alive).toBe(true);
+    expect(p4.revolver.chambersFired).toBe(1);
+    expect(p4.alive).toBe(false);
+
+    // Advance after resolution -> P3 (first surviving victim) goes first next round!
+    advanceAfterResolution(state, 20000, fixedRng(0));
+    expect(state.phase).toBe("round_intro");
+    expect(state.firstPlayerId).toBe("p3");
   });
 });
