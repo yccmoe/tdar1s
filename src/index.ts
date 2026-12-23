@@ -1,4 +1,4 @@
-import { Bot, webhookCallback } from "grammy";
+import { Bot, InlineKeyboard, webhookCallback } from "grammy";
 import { evaluateExpression } from "./celc";
 import { translateText } from "./trans";
 import {
@@ -7,11 +7,26 @@ import {
   getUserLocation,
   fetchWeatherReport,
 } from "./weather";
+import {
+  createSignedJoinToken,
+  generateRoomCode,
+  resolvePlayerIdentity,
+  sanitizeRoomCode,
+} from "./liar/auth";
+import { LiarGameRoom } from "./liar/room";
+
+export { LiarGameRoom };
 
 export interface Env {
   BOT_TOKEN: string;
   DEEPL_API_KEY: string;
   DB: D1Database;
+  ASSETS: Fetcher;
+  LIAR_ROOM: DurableObjectNamespace<LiarGameRoom>;
+  /** Optional: Telegram Mini App Direct Link base (e.g. https://t.me/YourBot/liar) */
+  TELEGRAM_MINIAPP_URL?: string;
+  /** Optional: BotFather /newgame short name (e.g. liarscard) for native Telegram HTML5 Game mode */
+  LIAR_GAME_SHORT_NAME?: string;
 }
 
 const LOCATION_TUTORIAL = [
@@ -20,13 +35,101 @@ const LOCATION_TUTORIAL = [
   "• 예시: <code>/지역 용산</code> 또는 <code>/지역 청두</code>",
 ].join("\n");
 
+function buildLiarInviteMessage(roomId: string, isGroup: boolean): string {
+  return [
+    `🃏 <b>거짓말 카드 (Liar's Card)</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `• 방 코드: <code>${roomId}</code>`,
+    `• 인원: 2~4인 (로비에서 AI 봇 추가 가능)`,
+    `• 규칙: 22장 고정 덱 · 6연발 리볼버 서바이벌`,
+    isGroup
+      ? `\n아래 버튼을 눌러 같은 테이블에 착석하세요!`
+      : `\n아래 버튼을 눌러 입장하거나, 방 코드를 친구에게 공유하세요!`,
+  ].join("\n");
+}
+
+function buildLiarKeyboard(
+  env: Env,
+  origin: string,
+  roomId: string,
+  chatType: string
+): InlineKeyboard {
+  const directWebUrl = `${origin}/liar/?room=${encodeURIComponent(roomId)}`;
+  const kb = new InlineKeyboard();
+
+  if (env.TELEGRAM_MINIAPP_URL) {
+    const miniAppBase = env.TELEGRAM_MINIAPP_URL.replace(/\/+$/, "");
+    const miniAppUrl = `${miniAppBase}?startapp=${encodeURIComponent(roomId)}`;
+    kb.url("🃏 테이블 입장하기 (Mini App)", miniAppUrl);
+    return kb;
+  }
+
+  if (chatType === "private") {
+    kb.webApp("🃏 거짓말 카드 입장하기", directWebUrl);
+  } else {
+    kb.url("🃏 거짓말 카드 입장하기", directWebUrl);
+  }
+  return kb;
+}
+
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    // 1. Liar's Card WebSocket endpoint -> Durable Object
+    const wsMatch = pathname.match(/^\/ws\/liar\/([^/]+)$/);
+    if (wsMatch) {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("Expected Upgrade: websocket", { status: 426 });
+      }
+      const roomId = sanitizeRoomCode(decodeURIComponent(wsMatch[1]));
+      if (!roomId) {
+        return new Response("Invalid room code", { status: 400 });
+      }
+
+      const player = await resolvePlayerIdentity(url, roomId, env.BOT_TOKEN);
+      const stub = env.LIAR_ROOM.getByName(roomId);
+
+      const forwardUrl = new URL(request.url);
+      forwardUrl.searchParams.set("room", roomId);
+      forwardUrl.searchParams.set("playerId", player.id);
+      forwardUrl.searchParams.set("playerName", player.name);
+
+      return stub.fetch(new Request(forwardUrl.toString(), request));
+    }
+
+    // 2. Liar's Card REST API
+    if (pathname === "/api/liar/rooms" && request.method === "POST") {
+      const roomId = generateRoomCode();
+      return Response.json({ roomId });
+    }
+
+    const roomInfoMatch = pathname.match(/^\/api\/liar\/rooms\/([^/]+)$/);
+    if (roomInfoMatch && request.method === "GET") {
+      const roomId = sanitizeRoomCode(decodeURIComponent(roomInfoMatch[1]));
+      if (!roomId) {
+        return Response.json({ error: "Invalid room code" }, { status: 400 });
+      }
+      const stub = env.LIAR_ROOM.getByName(roomId);
+      return stub.fetch(new Request(`https://liar.internal/info?room=${roomId}`));
+    }
+
+    // 3. Static assets for /liar/* (in case Worker runs first)
+    if (pathname === "/liar" || pathname.startsWith("/liar/")) {
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+    }
+
+    // 4. Health check on GET /
     if (request.method !== "POST") {
       return new Response("AR-1S is running.", { status: 200 });
     }
 
+    // 5. Telegram Webhook (POST /)
     const bot = new Bot(env.BOT_TOKEN);
+    const origin = url.origin;
 
     // 전역 에러 핸들러
     bot.catch(async (err) => {
@@ -36,6 +139,28 @@ export default {
       } catch {
         // 무시
       }
+    });
+
+    // Optional: Telegram HTML5 Game ('Play' button via BotFather /newgame)
+    bot.on("callback_query:game_short_name", async (ctx) => {
+      const chatInstance = ctx.callbackQuery.chat_instance ?? "";
+      const msgId = ctx.callbackQuery.message?.message_id ?? 0;
+      const rawRoom = `G${chatInstance.slice(-6)}${msgId ? `_${msgId}` : ""}`;
+      const roomId = sanitizeRoomCode(rawRoom) ?? generateRoomCode();
+      const fullName = [ctx.from.first_name, ctx.from.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      const token = await createSignedJoinToken(
+        {
+          uid: `tg_${ctx.from.id}`,
+          name: fullName || ctx.from.username || `용사_${ctx.from.id}`,
+          room: roomId,
+        },
+        env.BOT_TOKEN
+      );
+      const gameUrl = `${origin}/liar/?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(token)}`;
+      await ctx.answerCallbackQuery({ url: gameUrl });
     });
 
     // 1. 인라인 버튼 클릭 처리 ('loc:' -> D1 영구 저장 / 'tmp:' -> 1회성 날씨 조회)
@@ -76,6 +201,28 @@ export default {
 
       if (userMessage === "/ㅎㅇ") {
         await ctx.reply("안녕하세요!");
+        return;
+      }
+
+      // 거짓말 카드 HTML5 게임 (/거짓말, /liar, /거짓말 방코드)
+      const liarMatch = userMessage.match(/^\/(?:거짓말|liar)(?:@\w+)?(?:\s+([A-Za-z0-9_-]{3,24}))?$/i);
+      if (liarMatch) {
+        const customCode = liarMatch[1] ? sanitizeRoomCode(liarMatch[1]) : null;
+
+        // BotFather /newgame이 설정되어 있고 방 코드 미지정 시 네이티브 HTML5 게임 카드 전송
+        if (env.LIAR_GAME_SHORT_NAME && !customCode) {
+          await ctx.replyWithGame(env.LIAR_GAME_SHORT_NAME);
+          return;
+        }
+
+        const roomId = customCode ?? generateRoomCode();
+        const isGroup = ctx.chat.type !== "private";
+        const keyboard = buildLiarKeyboard(env, origin, roomId, ctx.chat.type);
+
+        await ctx.reply(buildLiarInviteMessage(roomId, isGroup), {
+          parse_mode: "HTML",
+          reply_markup: keyboard,
+        });
         return;
       }
 

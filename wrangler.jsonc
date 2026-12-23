@@ -13,5 +13,24 @@
 			"database_name": "tdar1s-db",
 			"database_id": "b83481d5-ca54-4bfc-a731-8b7f924cc888"
 		}
+	],
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/", "/api/*", "/ws/*"]
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "LIAR_ROOM",
+				"class_name": "LiarGameRoom"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["LiarGameRoom"]
+		}
 	]
 }

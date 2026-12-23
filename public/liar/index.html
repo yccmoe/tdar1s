@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>거짓말 카드 — Liar's Card | AR-1S</title>
+    <meta
+      name="description"
+      content="2~4인 턴제 심리전 블러핑 카드 게임 + 6연발 러시안룰렛 서바이벌, 거짓말 카드(Liar's Card)"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <!-- Top HUD -->
+      <header class="topbar">
+        <div class="brand-group">
+          <h1 class="brand-title">LIAR'S CARD</h1>
+          <button
+            id="room-chip"
+            type="button"
+            class="room-chip"
+            title="클릭하여 초대 링크 복사"
+          >
+            <span>방</span>
+            <span id="room-code-text">------</span>
+          </button>
+        </div>
+        <div class="topbar-controls">
+          <span id="mode-badge" class="mode-badge">조커: 차등형</span>
+          <button id="mute-btn" type="button" class="icon-btn" title="사운드 켜기/끄기">
+            🔊
+          </button>
+          <button id="rules-btn" type="button" class="icon-btn" title="게임 규칙 보기">
+            ?
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Table Arena -->
+      <main class="arena">
+        <!-- Opponents Arc -->
+        <section id="opponents-row" class="opponents-row" aria-label="상대 플레이어"></section>
+
+        <!-- Center Felt Table -->
+        <section class="table-center" aria-label="테이블 중앙">
+          <div id="table-notice" class="table-notice">
+            거짓말 카드 테이블에 오신 것을 환영합니다.
+          </div>
+
+          <div class="table-board-row">
+            <!-- Target Card Signboard (UI 표지판 — 22장 덱 비차감) -->
+            <div class="target-plaque-wrap">
+              <div id="target-plaque" class="target-plaque">
+                <div class="target-plaque-face">
+                  <span class="plaque-label">목표 숫자</span>
+                  <span id="plaque-rank" class="plaque-rank">?</span>
+                  <span class="plaque-sub">22장 고정 덱</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Face-Down Submitted Card Pile -->
+            <div class="pile-zone">
+              <div id="pile-stack" class="pile-stack">
+                <div class="pile-placeholder">첫 턴<br />카드 제출</div>
+              </div>
+              <div id="pile-claim" class="pile-claim">게임 준비 중</div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Self Player Dock -->
+      <section class="self-dock" aria-label="내 손패 및 행동">
+        <div class="self-meta-bar">
+          <div class="self-identity">
+            <span id="self-name" class="self-name">용사</span>
+            <span id="self-status" class="seat-status alive">대기</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <div id="self-revolver" class="revolver-badge"></div>
+            <div id="timer-pill" class="timer-pill">
+              <span>⏱</span>
+              <span id="timer-text">--</span>
+            </div>
+          </div>
+        </div>
+        <div class="timer-track">
+          <div id="timer-fill" class="timer-fill"></div>
+        </div>
+
+        <div id="my-hand" class="hand-tray"></div>
+
+        <div class="action-bar">
+          <button id="btn-submit" type="button" class="btn btn-primary" disabled>
+            카드 제출 (1~3장)
+          </button>
+          <button id="btn-doubt" type="button" class="btn btn-doubt" disabled>
+            거짓말!
+          </button>
+        </div>
+      </section>
+
+      <!-- 1. Entry Gate Overlay (Browser / Guest Entry) -->
+      <div id="gate-overlay" class="overlay hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-subtitle">AR-1S SALON</div>
+            <h2 class="panel-title">거짓말 카드</h2>
+          </div>
+
+          <div class="form-field">
+            <label for="input-name">닉네임</label>
+            <input
+              id="input-name"
+              type="text"
+              class="text-input"
+              maxlength="18"
+              placeholder="테이블에서 사용할 이름"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="input-room">방 코드 (참가 시 입력)</label>
+            <input
+              id="input-room"
+              type="text"
+              class="text-input mono"
+              maxlength="24"
+              placeholder="예: A7K9P2"
+            />
+          </div>
+
+          <div class="gate-actions">
+            <button id="btn-create-room" type="button" class="btn btn-primary">
+              새 방 만들기
+            </button>
+            <button id="btn-join-room" type="button" class="btn btn-secondary">
+              코드로 입장
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Lobby Overlay -->
+      <div id="lobby-overlay" class="overlay hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-subtitle">ROOM · <span id="lobby-room-code">------</span></div>
+            <h2 class="panel-title">테이블 대기실</h2>
+          </div>
+
+          <div id="roster-list" class="roster-list"></div>
+
+          <div class="settings-box">
+            <div class="setting-row">
+              <span class="setting-label">조커 판정 규칙</span>
+              <div class="segmented">
+                <button id="btn-joker-diff" type="button" class="active">차등형</button>
+                <button id="btn-joker-classic" type="button">정통형</button>
+              </div>
+            </div>
+            <div id="joker-desc" class="setting-desc">
+              차등형: 흑백 조커는 1장만 참, 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정합니다.
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-label">턴 제한 시간</span>
+              <div class="segmented">
+                <button id="btn-timer-15" type="button">15초</button>
+                <button id="btn-timer-20" type="button" class="active">20초</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lobby-footer">
+            <div class="lobby-row-btns">
+              <button id="btn-add-bot" type="button" class="btn btn-secondary">
+                + AI 추가
+              </button>
+              <button id="btn-copy-invite" type="button" class="btn btn-secondary">
+                초대 링크 복사
+              </button>
+            </div>
+            <button id="btn-start-game" type="button" class="btn btn-primary" disabled>
+              게임 시작
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Doubt Spotlight & Revolver Reveal Overlay -->
+      <div id="reveal-overlay" class="overlay hidden">
+        <div class="reveal-stage">
+          <div id="reveal-kicker" class="reveal-kicker">🚨 거짓말 선언</div>
+          <h2 id="reveal-headline" class="reveal-headline">카드를 공개합니다...</h2>
+
+          <div id="reveal-cards-row" class="reveal-cards-row"></div>
+
+          <div id="verdict-banner" class="verdict-banner">
+            <div id="verdict-stamp" class="verdict-stamp"></div>
+            <div id="verdict-sub" class="verdict-sub"></div>
+          </div>
+
+          <div id="shot-box" class="shot-box">
+            <div id="shot-cylinder-wrap" class="shot-cylinder-wrap"></div>
+            <div id="shot-label" class="shot-label"></div>
+            <div id="shot-odds" class="shot-odds"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Final Winner Overlay -->
+      <div id="winner-overlay" class="overlay hidden">
+        <div class="panel" style="text-align: center">
+          <div class="winner-crest">🏆</div>
+          <div class="panel-subtitle">FINAL SURVIVOR</div>
+          <div id="winner-name" class="winner-name">우승자</div>
+          <p id="winner-sub" style="font-size: 0.86rem; color: var(--ink-muted); margin: 0 0 18px">
+            최후의 생존자가 결정되었습니다!
+          </p>
+          <button id="btn-rematch" type="button" class="btn btn-primary" style="width: 100%">
+            대기실로 돌아가기
+          </button>
+        </div>
+      </div>
+
+      <!-- 5. Rules Modal -->
+      <div id="rules-modal" class="overlay hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-subtitle">GAME RULES</div>
+            <h2 class="panel-title">거짓말 카드 규칙</h2>
+          </div>
+          <ul class="rules-list">
+            <li>
+              <strong>22장 고정 덱</strong>: K, Q, J, A, 2 각 4장(20장) + 흑백 조커 1장 + 컬러 조커 1장. 매 라운드 생존자에게 5장씩 비공개 배분합니다.
+            </li>
+            <li>
+              <strong>바닥 목표 숫자</strong>: 매 라운드 {K, Q, J, A, 2} 중 1종이 중앙 표지판에 공개되며, 22장 덱에서 차감되지 않습니다.
+            </li>
+            <li>
+              <strong>턴 행동</strong>: 빈 테이블에선 1~3장 제출만 가능. 이전 제출이 있으면 <strong>1~3장 추가 제출</strong> 또는 <strong>거짓말! 선언</strong> 중 선택합니다.
+            </li>
+            <li>
+              <strong>조커 규칙</strong>:
+              <em>차등형(기본)</em>은 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정하며, 흑백 조커는 1장만 참입니다.
+              <em>정통형</em>은 두 조커 모두 1장만 참입니다.
+            </li>
+            <li>
+              <strong>강제 검증</strong>: 손패를 쥔 진행 중 플레이어가 2명 남았을 때 1명이 마지막 카드를 내면, 남은 1명이 자동으로 거짓말을 검증합니다.
+            </li>
+            <li>
+              <strong>6연발 리볼버</strong>: 거짓이면 제출자가, 참이면 의심자가 자가 사격합니다. 탄창(1/6 → 1/1)은 게임이 끝날 때까지 유지됩니다!
+            </li>
+          </ul>
+          <button
+            id="btn-close-rules"
+            type="button"
+            class="btn btn-primary"
+            style="width: 100%; margin-top: 12px"
+          >
+            확인
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- VFX Layers -->
+    <div id="screen-flash"></div>
+    <canvas id="vfx-canvas"></canvas>
+    <div id="error-toast"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
