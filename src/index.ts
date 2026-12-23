@@ -23,7 +23,9 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   LIAR_ROOM: DurableObjectNamespace<LiarGameRoom>;
-  /** Optional: Telegram Mini App Direct Link base (e.g. https://t.me/YourBot/liar) */
+  /** Public game host origin (e.g. https://play.yccmoe.com) */
+  PLAY_ORIGIN?: string;
+  /** Optional: Telegram Mini App Direct Link base (e.g. https://t.me/YourBot/liecard) */
   TELEGRAM_MINIAPP_URL?: string;
   /** Optional: BotFather /newgame short name (e.g. liarscard) for native Telegram HTML5 Game mode */
   LIAR_GAME_SHORT_NAME?: string;
@@ -35,26 +37,32 @@ const LOCATION_TUTORIAL = [
   "• 예시: <code>/지역 용산</code> 또는 <code>/지역 청두</code>",
 ].join("\n");
 
-function buildLiarInviteMessage(roomId: string, isGroup: boolean): string {
+function getPlayOrigin(env: Env, fallbackOrigin: string): string {
+  const configured = env.PLAY_ORIGIN?.trim().replace(/\/+$/, "");
+  return configured || fallbackOrigin;
+}
+
+function buildLiarInviteMessage(roomId: string, gameUrl: string, isGroup: boolean): string {
   return [
     `🃏 <b>거짓말 카드 (Liar's Card)</b>`,
     `━━━━━━━━━━━━━━━━━━`,
     `• 방 코드: <code>${roomId}</code>`,
+    `• 초대 주소: <code>${gameUrl}</code>`,
     `• 인원: 2~4인 (로비에서 AI 봇 추가 가능)`,
     `• 규칙: 22장 고정 덱 · 6연발 리볼버 서바이벌`,
     isGroup
       ? `\n아래 버튼을 눌러 같은 테이블에 착석하세요!`
-      : `\n아래 버튼을 눌러 입장하거나, 방 코드를 친구에게 공유하세요!`,
+      : `\n아래 버튼을 눌러 입장하거나, 초대 주소를 친구에게 공유하세요!`,
   ].join("\n");
 }
 
 function buildLiarKeyboard(
   env: Env,
-  origin: string,
+  playOrigin: string,
   roomId: string,
   chatType: string
 ): InlineKeyboard {
-  const directWebUrl = `${origin}/liar/?room=${encodeURIComponent(roomId)}`;
+  const directWebUrl = `${playOrigin}/liecard/${encodeURIComponent(roomId)}`;
   const kb = new InlineKeyboard();
 
   if (env.TELEGRAM_MINIAPP_URL) {
@@ -115,10 +123,29 @@ export default {
       return stub.fetch(new Request(`https://liar.internal/info?room=${roomId}`));
     }
 
-    // 3. Static assets for /liar/* (in case Worker runs first)
-    if (pathname === "/liar" || pathname.startsWith("/liar/")) {
-      if (env.ASSETS) {
+    // 3. Game page routing: /liecard/<roomId> -> serve /liecard/index.html cleanly
+    if (request.method === "GET" || request.method === "HEAD") {
+      // Legacy /liar redirect -> /liecard
+      if (pathname === "/liar" || pathname === "/liar/") {
+        const legacyRoom = sanitizeRoomCode(url.searchParams.get("room"));
+        const target = legacyRoom ? `/liecard/${encodeURIComponent(legacyRoom)}` : "/liecard/";
+        return Response.redirect(new URL(target, url.origin).toString(), 302);
+      }
+
+      // Dynamic room URL: /liecard/<ROOM_CODE>
+      const roomRouteMatch = pathname.match(/^\/liecard\/([A-Za-z0-9_-]{3,24})\/?$/);
+      if (roomRouteMatch && env.ASSETS) {
+        const indexUrl = new URL("/liecard/", url.origin);
+        return env.ASSETS.fetch(new Request(indexUrl.toString(), request));
+      }
+
+      if ((pathname === "/liecard" || pathname.startsWith("/liecard/")) && env.ASSETS) {
         return env.ASSETS.fetch(request);
+      }
+
+      // On play.* subdomain root, redirect directly to /liecard/
+      if (pathname === "/" && url.hostname.startsWith("play.")) {
+        return Response.redirect(new URL("/liecard/", url.origin).toString(), 302);
       }
     }
 
@@ -129,7 +156,7 @@ export default {
 
     // 5. Telegram Webhook (POST /)
     const bot = new Bot(env.BOT_TOKEN);
-    const origin = url.origin;
+    const playOrigin = getPlayOrigin(env, url.origin);
 
     // 전역 에러 핸들러
     bot.catch(async (err) => {
@@ -159,7 +186,7 @@ export default {
         },
         env.BOT_TOKEN
       );
-      const gameUrl = `${origin}/liar/?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(token)}`;
+      const gameUrl = `${playOrigin}/liecard/${encodeURIComponent(roomId)}?token=${encodeURIComponent(token)}`;
       await ctx.answerCallbackQuery({ url: gameUrl });
     });
 
@@ -217,9 +244,10 @@ export default {
 
         const roomId = customCode ?? generateRoomCode();
         const isGroup = ctx.chat.type !== "private";
-        const keyboard = buildLiarKeyboard(env, origin, roomId, ctx.chat.type);
+        const gameUrl = `${playOrigin}/liecard/${encodeURIComponent(roomId)}`;
+        const keyboard = buildLiarKeyboard(env, playOrigin, roomId, ctx.chat.type);
 
-        await ctx.reply(buildLiarInviteMessage(roomId, isGroup), {
+        await ctx.reply(buildLiarInviteMessage(roomId, gameUrl, isGroup), {
           parse_mode: "HTML",
           reply_markup: keyboard,
         });

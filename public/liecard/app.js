@@ -256,9 +256,10 @@ function connectToRoom(targetRoomId, playerName) {
     localStorage.setItem("liar_guest_name", cleanName);
   }
 
-  // Update browser URL cleanly without reloading
+  // Update browser URL cleanly to /liecard/<roomId> without reloading
   const newUrl = new URL(window.location.href);
-  newUrl.searchParams.set("room", roomId);
+  newUrl.pathname = `/liecard/${encodeURIComponent(roomId)}`;
+  newUrl.searchParams.delete("room");
   window.history.replaceState({}, "", newUrl.toString());
 
   roomCodeTextEl.textContent = roomId;
@@ -865,11 +866,11 @@ function escapeHtml(str) {
 
 function copyInviteLink() {
   if (!roomId) return;
-  const inviteUrl = `${window.location.origin}/liar/?room=${encodeURIComponent(roomId)}`;
+  const inviteUrl = `${window.location.origin}/liecard/${encodeURIComponent(roomId)}`;
   if (navigator.clipboard?.writeText) {
     navigator.clipboard
       .writeText(inviteUrl)
-      .then(() => showToast(`초대 링크 복사 완료! (방 코드: ${roomId})`, true))
+      .then(() => showToast(`초대 링크 복사 완료! (${inviteUrl})`, true))
       .catch(() => showToast(`방 코드: ${roomId}`, true));
   } else {
     showToast(`방 코드: ${roomId}`, true);
@@ -973,7 +974,9 @@ function bootstrap() {
   muteBtnEl.textContent = sound.muted ? "🔇" : "🔊";
 
   const params = new URLSearchParams(window.location.search);
-  roomId = params.get("room")?.trim().toUpperCase() || null;
+  const pathMatch = window.location.pathname.match(/^\/liecard\/([A-Za-z0-9_-]{3,24})\/?$/i);
+  const pathRoom = pathMatch ? decodeURIComponent(pathMatch[1]).toUpperCase() : null;
+  roomId = pathRoom || params.get("room")?.trim().toUpperCase() || null;
   signedToken = params.get("token") || null;
 
   initTelegramWebApp();
