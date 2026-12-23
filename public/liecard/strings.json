@@ -19,13 +19,13 @@
     "rulesLine": "• 규칙: 22장 고정 덱 · 6연발 리볼버 서바이벌",
     "groupFooter": "\n아래 버튼을 눌러 같은 테이블에 착석하세요!",
     "privateFooter": "\n아래 버튼을 눌러 입장하거나, 초대 주소를 친구에게 공유하세요!",
-    "btnMiniApp": "🃏 테이블 입장하기 (Mini App)",
-    "btnEnter": "🃏 거짓말 카드 입장하기"
+    "btnMiniApp": "빠른 시작",
+    "btnEnter": "외부 페이지에서 입장"
   },
   "gate": {
     "subtitle": "AR-1S SALON",
     "title": "거짓말 카드",
-    "nameLabel": "닉네임 (자동 저장됨)",
+    "nameLabel": "닉네임",
     "namePlaceholder": "테이블에서 사용할 이름",
     "roomLabel": "방 코드 (참가 시 입력)",
     "roomPlaceholder": "예: A7K9P2",
@@ -36,73 +36,73 @@
     "title": "테이블 대기실",
     "myNicknameLabel": "내 닉네임",
     "btnEditNickname": "✎ 변경",
-    "emptySeat": "{seat}번 빈 좌석 (친구 초대 또는 AI 추가)",
-    "hostTag": "방장",
+    "emptySeat": "~ ~ {seat}번 의자 ~ ~",
+    "hostTag": "👑",
     "selfTag": "나",
     "btnRemoveBot": "제거",
     "jokerModeLabel": "조커 모드",
-    "turnTimerLabel": "턴 제한 시간",
+    "turnTimerLabel": "제한 시간",
     "timerOption": "{sec}초",
     "btnAddBot": "+ AI 추가",
-    "btnShuffleSeats": "🔀 자리바꾸기",
+    "btnShuffleSeats": "자리바꾸기",
     "btnCopyInvite": "링크 복사",
     "btnStart": "게임 시작 ({count}인)",
     "btnNeedMinPlayers": "최소 2명 이상 필요합니다",
     "btnWaitingHost": "방장이 게임을 시작하길 기다리는 중...",
     "jokerModes": {
       "differential": {
-        "label": "차등형",
+        "label": "차등",
         "badge": "조커: 차등형",
         "desc": "차등형: 흑백 조커는 1장만 참, 컬러 조커가 포함되면 함께 낸 일반 카드까지 전부 참으로 판정합니다.",
         "notice": "조커 규칙: 차등형 (컬러 조커 포함 시 전체 참)"
       },
       "classic": {
-        "label": "정통형",
+        "label": "정통",
         "badge": "조커: 정통형",
         "desc": "정통형: 흑백 조커와 컬러 조커 모두 자기 자신 1장만 참으로 인정합니다.",
         "notice": "조커 규칙: 정통형 (모든 조커 1장만 참)"
       },
       "devil": {
-        "label": "데빌 😈",
-        "badge": "😈 데빌 모드",
-        "desc": "😈 데빌 모드: 컬러 조커가 '악마 카드'가 되어 공개 시 무조건 참이며, 제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!",
-        "notice": "😈 데빌 모드: 컬러 조커가 악마 카드! 공개 시 무조건 참 + 제출자 외 전원 방아쇠 사격!"
+        "label": "데빌",
+        "badge": "조커: 데빌 모드",
+        "desc": "데빌 모드: 컬러 조커가 '악마 카드'가 되어 공개 시 무조건 참이며, 제출자를 제외한 생존자 전원이 방아쇠를 1번씩 당깁니다!",
+        "notice": "데빌 모드: 악마 카드 공개 시 무조건 참 + 제출자 외 전원 사격!"
       }
     }
   },
   "cards": {
     "jokerBwTag": "흑백 조커",
     "jokerColorTag": "컬러 조커",
-    "devilTag": "악마 카드"
+    "devilTag": "데빌 카드"
   },
   "table": {
     "targetLabel": "목표",
     "defaultName": "용사",
     "spectatorName": "관전자",
-    "revolverArmedCta": "거짓말! · 리볼버 클릭",
-    "btnSubmitEmpty": "카드 제출 (1~{max}장)",
-    "btnSubmitSelected": "{rank} {count}장 제출",
+    "revolverArmedCta": "재판!",
+    "btnSubmitEmpty": "카드 던지기 (1~{max}장)",
+    "btnSubmitSelected": "[ {rank} ]  {count}장 제출",
     "pileClaim": "{name} <strong>+{count}</strong>",
     "status": {
       "waiting": "대기",
       "alive": "생존",
       "myTurn": "내 차례!",
-      "escaped": "안전 탈출",
-      "escapedSelf": "이번 라운드 안전 탈출!",
-      "dead": "탈락·관전",
-      "deadSelf": "탈락 · 관전 모드",
+      "escaped": "탈출",
+      "escapedSelf": "이번 라운드 탈출!",
+      "dead": "탈락",
+      "deadSelf": "🪦관전 모드",
       "spectator": "관전",
       "dc": "재접속 대기"
     },
     "spotlight": {
       "dead": "탈락",
-      "escaped": "안전 탈출",
+      "escaped": "탈출",
       "readying": "{count}장 고르는 중...",
       "activeTurn": "차례 진행 중",
       "waiting": "대기 중"
     },
     "handEmpty": {
-      "dead": "💀 탈락하여 관전 모드로 전환되었습니다.",
+      "dead": "💀사망하여 관전 모드로 전환되었습니다.",
       "escaped": "✨ 손패를 모두 털어 이번 라운드에서 안전 탈출했습니다!",
       "lobby": "게임 시작을 기다리는 중...",
       "empty": "남은 손패가 없습니다."
@@ -114,15 +114,15 @@
     "renamed": "{prevName} → {newName}(으)로 닉네임을 변경했습니다.",
     "botAdded": "{name} 봇이 참가했습니다.",
     "botRemoved": "{name} 봇이 퇴장했습니다.",
-    "seatsShuffled": "🔀 테이블 좌석을 무작위로 섞었습니다!",
+    "seatsShuffled": "🔀 테이블 자리가 무작위로 섞입니다!",
     "returnedToLobby": "대기실로 돌아왔습니다. 새 게임을 준비하세요!",
     "roundStart": "라운드 {round} — 이번 판 목표는 [ {rank} ] 입니다!",
-    "played": "{name} 님이 {rank} {count}장을 내려놓았습니다.",
+    "played": "{name} 님이 {count}장을 내려놓았습니다.",
     "autoPlayed": "⏱️ 시간 초과! {name} 님이 카드 1장을 자동 제출했습니다.",
     "doubtDeclared": "{prefix}{challenger} 님이 {accused} 님의 카드를 검증합니다.",
-    "doubtPrefixNormal": "🚨 거짓말 선언! ",
-    "doubtPrefixForced": "⚡ 강제 검증 발동! ",
-    "doubtPrefixDevil": "😈 악마 발동! ",
+    "doubtPrefixNormal": "🚨 ! ! 재판 ! !🚨  ",
+    "doubtPrefixForced": "패 까보기 ",
+    "doubtPrefixDevil": "😈 데빌 카드 발동! ",
     "disconnected": "📡 {name} 님의 연결이 끊겼습니다. ({sec}초 내 재접속 대기)",
     "dcEliminated": "💀 {name} 님이 미접속으로 탈락했습니다.",
     "dcRoundVoided": "⚠️ {name} 님이 이탈하여 탈락 처리되었습니다. 라운드를 무효화하고 새 라운드를 시작합니다!",
@@ -131,22 +131,22 @@
     "winner": "🏆 {name} 님이 최후의 생존자로 우승했습니다!"
   },
   "resolution": {
-    "kickerDoubt": "🚨 거짓말 선언 (DOUBT)",
-    "kickerForced": "⚡ 강제 검증 발동 (FINAL 2 PLAYERS)",
+    "kickerDoubt": "🚨 거짓말",
+    "kickerForced": "⚡ 강제 검증",
     "headline": "{challenger} → {accused} 의 카드 검증 (목표: {rank})",
-    "stampTruth": "참 · TRUTH",
+    "stampTruth": "진실 · TRUTH",
     "stampLie": "거짓 · LIE!",
     "stampDevil": "😈 악마 발동 · DEVIL!",
     "subTruthNormal": "모두 유효한 카드! 의심한 {shooter} 님이 방아쇠를 당깁니다.",
-    "subTruthColorJoker": "🎭 컬러 조커 효과로 전체 참! {shooter} 님이 방아쇠를 당깁니다.",
+    "subTruthColorJoker": "🎭 컬러 조커: 전체 진실! {shooter} 님이 방아쇠를 당깁니다.",
     "subLie": "거짓말 적발! 카드를 낸 {shooter} 님이 방아쇠를 당깁니다.",
-    "subDevil": "무조건 참! {accused} 외 생존자 전원({count}명)이 방아쇠를 당깁니다!",
+    "subDevil": "악마적 진실! {accused} 외 생존자 전원({count}명)이 방아쇠를 당깁니다!",
     "shotAiming": "{step}{shooter} 님이 리볼버를 겨눕니다...",
     "shotOdds": "격발 확률 1/{denom}",
-    "shotBang": "{step}💥 빵! {shooter} 님 탈락!",
+    "shotBang": "{step}💥 탕!   {shooter} 님 탈락!",
     "shotBangDetail": "실탄 격발 ({fired}/6번 약실)",
     "shotClick": "{step}딸깍... {shooter} 님 생존!",
-    "shotClickDetail": "빈 약실 · 다음 격발 확률 1/{prevDenom} → 1/{nextDenom}"
+    "shotClickDetail": "살아남았다..!      1/{prevDenom} → 1/{nextDenom}"
   },
   "winner": {
     "subtitle": "FINAL SURVIVOR",
