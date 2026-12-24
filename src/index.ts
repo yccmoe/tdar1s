@@ -69,7 +69,9 @@ function buildLiarKeyboard(
   if (env.TELEGRAM_MINIAPP_URL) {
     const miniAppBase = env.TELEGRAM_MINIAPP_URL.replace(/\/+$/, "");
     const miniAppUrl = `${miniAppBase}?startapp=${encodeURIComponent(roomId)}`;
-    kb.url(STRINGS.telegram.btnMiniApp, miniAppUrl);
+    kb.url(STRINGS.telegram.btnMiniApp, miniAppUrl)
+      .row()
+      .url(STRINGS.telegram.btnEnter, directWebUrl);
     return kb;
   }
 

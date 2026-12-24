@@ -1747,7 +1747,8 @@ async function bootstrap() {
   const params = new URLSearchParams(window.location.search);
   const pathMatch = window.location.pathname.match(/^\/liecard\/([A-Za-z0-9_-]{3,24})\/?$/i);
   const pathRoom = pathMatch ? decodeURIComponent(pathMatch[1]).toUpperCase() : null;
-  roomId = pathRoom || params.get("room")?.trim().toUpperCase() || null;
+  const tgStartParam = params.get("tgWebAppStartParam")?.replace(/^room_/i, "").trim().toUpperCase() || null;
+  roomId = pathRoom || params.get("room")?.trim().toUpperCase() || tgStartParam || null;
   signedToken = params.get("token") || null;
 
   initTelegramWebApp();

@@ -15,7 +15,8 @@
 		}
 	],
 	"vars": {
-		"PLAY_ORIGIN": "https://play.yccmoe.com"
+		"PLAY_ORIGIN": "https://play.yccmoe.com",
+		"TELEGRAM_MINIAPP_URL": "https://t.me/tdAR1S_BOT/liecard"
 	},
 	"assets": {
 		"directory": "./public",
