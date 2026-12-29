@@ -28,6 +28,10 @@
 			{
 				"name": "LIAR_ROOM",
 				"class_name": "LiarGameRoom"
+			},
+			{
+				"name": "CHAT_TIMER",
+				"class_name": "ChatTimer"
 			}
 		]
 	},
@@ -35,6 +39,10 @@
 		{
 			"tag": "v1",
 			"new_sqlite_classes": ["LiarGameRoom"]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": ["ChatTimer"]
 		}
 	]
 }

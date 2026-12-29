@@ -16,8 +16,20 @@ import {
 import { getSavedNickname, normalizeNickname, saveNickname } from "./liar/profile";
 import { LiarGameRoom } from "./liar/room";
 import { formatString, STRINGS } from "./liar/strings";
+import {
+  buildTimerCancelKeyboard,
+  buildTimerTutorialMessage,
+  ChatTimer,
+  COUNTDOWN_START_MINUTES,
+  escapeHtml,
+  formatCountdownText,
+  formatDurationKorean,
+  formatScheduledConfirmText,
+  parseTimerCommand,
+  type TimerEntry,
+} from "./timer";
 
-export { LiarGameRoom };
+export { ChatTimer, LiarGameRoom };
 
 export interface Env {
   BOT_TOKEN: string;
@@ -25,6 +37,7 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   LIAR_ROOM: DurableObjectNamespace<LiarGameRoom>;
+  CHAT_TIMER: DurableObjectNamespace<ChatTimer>;
   /** Public game host origin (e.g. https://play.yccmoe.com) */
   PLAY_ORIGIN?: string;
   /** Optional: Telegram Mini App Direct Link base (e.g. https://t.me/YourBot/liecard) */
@@ -270,12 +283,136 @@ export default {
       }
     });
 
+    // 1-B. 타이머 취소 인라인 버튼 처리
+    bot.callbackQuery(/^timer_cancel:([a-z0-9]+)$/i, async (ctx) => {
+      const timerId = ctx.match[1];
+      const chatId = ctx.chat?.id;
+      if (!chatId) {
+        await ctx.answerCallbackQuery({ text: "채팅방 정보를 찾을 수 없습니다." });
+        return;
+      }
+
+      const stub = env.CHAT_TIMER.getByName(`chat_${chatId}`);
+      const res = await stub.fetch("https://timer.internal/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: timerId }),
+      });
+      const data = (await res.json()) as { ok: boolean };
+
+      if (data.ok) {
+        await ctx.answerCallbackQuery({ text: "타이머를 취소했습니다." });
+        try {
+          await ctx.editMessageText("❌ 타이머가 취소되었습니다.", { parse_mode: "HTML" });
+        } catch {
+          // 이미 삭제되었거나 수정 불가한 경우 무시
+        }
+      } else {
+        await ctx.answerCallbackQuery({ text: "이미 종료되었거나 취소된 타이머입니다." });
+      }
+    });
+
     // 2. 텍스트 메시지 처리
     bot.on("message:text", async (ctx) => {
       const userMessage = ctx.message.text.trim();
 
       if (userMessage === "/ㅎㅇ") {
         await ctx.reply("안녕하세요!");
+        return;
+      }
+
+      // 타이머 / 카운트다운 (/타이머, /카운트)
+      const parsedTimer = parseTimerCommand(userMessage);
+      if (parsedTimer) {
+        const chatId = ctx.chat.id;
+        const messageThreadId = ctx.message.message_thread_id;
+        const stub = env.CHAT_TIMER.getByName(`chat_${chatId}`);
+
+        if (parsedTimer.kind === "invalid") {
+          const reasonMsg =
+            parsedTimer.reason === "zero"
+              ? "⚠️ 최소 <code>00:01</code>(1분) 이상으로 입력해 주세요."
+              : parsedTimer.reason === "range"
+                ? "⚠️ 타이머는 최대 72시간(<code>72:00</code>)까지 설정할 수 있습니다."
+                : parsedTimer.reason === "minutes"
+                  ? "⚠️ 분(mm)은 <code>00</code>~<code>59</code> 사이로 입력해 주세요."
+                  : "⚠️ 시간 형식을 <code>hh:mm</code>으로 입력해 주세요.";
+          await ctx.reply(`${reasonMsg}\n\n${buildTimerTutorialMessage()}`, { parse_mode: "HTML" });
+          return;
+        }
+
+        if (parsedTimer.kind === "list") {
+          const listRes = await stub.fetch("https://timer.internal/list");
+          const { timers } = (await listRes.json()) as { timers: TimerEntry[] };
+          if (!timers || timers.length === 0) {
+            await ctx.reply(`현재 진행 중인 타이머가 없습니다.\n\n${buildTimerTutorialMessage()}`, {
+              parse_mode: "HTML",
+            });
+            return;
+          }
+
+          const now = Date.now();
+          const lines = ["⏱️ <b>현재 진행 중인 타이머</b>"];
+          const kb = new InlineKeyboard();
+          timers
+            .sort((a, b) => a.fireAt - b.fireAt)
+            .forEach((t, idx) => {
+              const remMin = Math.max(1, Math.ceil((t.fireAt - now) / 60_000));
+              const label = t.body ? escapeHtml(t.body) : "<i>아무튼 알려드립니다!</i>";
+              lines.push(`${idx + 1}. ${label} — 약 <b>${formatDurationKorean(remMin)}</b> 남음`);
+              const btnLabel = t.body
+                ? `❌ #${idx + 1} ${t.body.slice(0, 12)} 취소`
+                : `❌ #${idx + 1} 취소`;
+              kb.text(btnLabel, `timer_cancel:${t.id}`).row();
+            });
+
+          await ctx.reply(lines.join("\n"), { parse_mode: "HTML", reply_markup: kb });
+          return;
+        }
+
+        // parsedTimer.kind === "set"
+        const scheduleRes = await stub.fetch("https://timer.internal/schedule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chatId,
+            messageThreadId,
+            body: parsedTimer.body,
+            totalMinutes: parsedTimer.totalMinutes,
+          }),
+        });
+        const scheduleData = (await scheduleRes.json()) as {
+          ok: boolean;
+          timer?: TimerEntry;
+          error?: string;
+        };
+
+        if (!scheduleData.ok || !scheduleData.timer) {
+          await ctx.reply(`⚠️ ${scheduleData.error ?? "타이머를 등록하지 못했습니다."}`);
+          return;
+        }
+
+        const timer = scheduleData.timer;
+        const cancelKb = buildTimerCancelKeyboard(timer.id);
+
+        if (parsedTimer.totalMinutes <= COUNTDOWN_START_MINUTES) {
+          // 5분 이하 타이머: 지금 바로 카운트다운 메시지를 띄우고, 이 메시지를 매 분 edit → 최종 알림!
+          const sent = await ctx.reply(formatCountdownText(timer.body, parsedTimer.totalMinutes), {
+            parse_mode: "HTML",
+            reply_markup: cancelKb,
+          });
+          await stub.fetch("https://timer.internal/attach-message", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: timer.id, messageId: sent.message_id }),
+          });
+        } else {
+          // 5분 초과 타이머: 등록 확인만 보내고, 5분 전 시점에 새 카운트다운 메시지를 보낸 뒤 edit → 최종 알림!
+          await ctx.reply(formatScheduledConfirmText(timer.body, parsedTimer.totalMinutes), {
+            parse_mode: "HTML",
+            reply_markup: cancelKb,
+          });
+        }
         return;
       }
 
